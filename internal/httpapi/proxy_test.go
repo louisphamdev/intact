@@ -8,8 +8,51 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/louisphamdev/intact/internal/provider"
 	"github.com/louisphamdev/intact/internal/store"
 )
+
+func TestProviderIdentityRemainsPinnedAfterFilters(t *testing.T) {
+	var gotUA string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[]}}\n\n")
+	}))
+	defer up.Close()
+
+	s, err := store.Open(filepath.Join(t.TempDir(), "xingchi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	defer provider.SetDeclared(nil)
+
+	d := provider.Def{ID: "xingchi-test", Kind: provider.KindAPIKey, API: "responses", BaseURL: up.URL,
+		ModelsURL: "none", Models: []string{"gpt-6.1-sol"}, Identity: map[string]string{"User-Agent": "Hermes Agent"}}
+	if err := s.PutProviderDef(d); err != nil {
+		t.Fatal(err)
+	}
+	provider.SetDeclared([]provider.Def{d})
+	if _, err := s.CreateConnection("xingchi-test", "test", "test-credential"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveFilter(store.Filter{Provider: "*", Kind: "header", Pattern: "User-Agent", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	h := New(s, map[string]string{"xingchi-test": up.URL})
+	req := loopbackRequest("POST", "/v1/responses", strings.NewReader(`{"model":"xingchi-test/gpt-6.1-sol","input":"OK","stream":false}`))
+	req.Header.Set("User-Agent", "client-supplied/1.0")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code >= 400 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if gotUA != "Hermes Agent" {
+		t.Fatalf("upstream User-Agent=%q, want pinned identity", gotUA)
+	}
+}
 
 func TestProxyForwardsPathBodyAndAuthUnchanged(t *testing.T) {
 	var gotPath, gotAuth, gotBody, gotQuery, gotCT string

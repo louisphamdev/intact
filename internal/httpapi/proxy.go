@@ -282,15 +282,62 @@ func streamBody(w http.ResponseWriter, resp *http.Response, cap *contract.Captur
 			_ = rc.Flush()
 		}
 		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) {
-				// A stream cut in the middle still reaches the caller as a 200
-				// with a short body, so only this line says why it stopped.
+			clean := errors.Is(readErr, io.EOF)
+			if !clean {
 				upstreamErr = readErr
 				log.Printf("upstream stream ended early: %v", readErr)
+			}
+			// Even a partial frame left at EOF can name the protocol, so the
+			// tail is inspected before deciding. A terminal is only taken
+			// from a frame closed by a delimiter.
+			tap.notePartial()
+			if isEventStream(resp, tap.bytes()) && tap.protocol && !tap.terminal {
+				if clean {
+					upstreamErr = io.ErrUnexpectedEOF
+				}
+				msg := "upstream stream ended early: " + upstreamErr.Error()
+				if clean {
+					msg = "upstream stream ended without a terminal event"
+				}
+				b, _ := json.Marshal(map[string]any{
+					"type":  "error",
+					"error": map[string]string{"type": "api_error", "message": msg},
+				})
+				frame := append([]byte("event: error\ndata: "), b...)
+				frame = append(frame, '\n', '\n')
+				// A bare writer has no buffered frame to close; start the
+				// error at a delimiter anyway so it is not glued to the tail.
+				if !flushPending(w) {
+					frame = append([]byte("\n\n"), frame...)
+				}
+				if _, writeErr := w.Write(frame); writeErr != nil {
+					clientErr = writeErr
+				} else {
+					_ = rc.Flush()
+					tap.inject(frame)
+				}
 			}
 			return tap.bytes(), clientErr, upstreamErr
 		}
 	}
+}
+
+// flushPending closes a half frame held by a reply editor so a frame written
+// after it starts at its own SSE delimiter instead of being merged into the
+// malformed tail. Other wrappers are transparent.
+func flushPending(w http.ResponseWriter) bool {
+	for cw := w; cw != nil; {
+		if f, ok := cw.(interface{ endPending() }); ok {
+			f.endPending()
+			return true
+		}
+		u, ok := cw.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return false
+		}
+		cw = u.Unwrap()
+	}
+	return false
 }
 
 // respTap keeps the head and the tail of a response and drops the middle. Usage
@@ -302,9 +349,23 @@ type respTap struct {
 	headLimit int
 	tailLimit int
 	total     int
+	// watchLine holds the bytes since the last frame boundary. protocol is
+	// set for frames intact recognizes; terminal only for a frame closed by
+	// a delimiter, so a bare "event:" line cannot fake completion.
+	watchLine []byte
+	protocol  bool
+	terminal  bool
 }
 
-func (t *respTap) write(p []byte) {
+const sseWatchLimit = 16 << 10
+
+func (t *respTap) write(p []byte) { t.record(p, true) }
+
+// inject records bytes the proxy added itself; they are not upstream events
+// and must not change what the watcher believes about the stream.
+func (t *respTap) inject(p []byte) { t.record(p, false) }
+
+func (t *respTap) record(p []byte, watch bool) {
 	t.total += len(p)
 	if room := t.headLimit - t.head.Len(); room > 0 {
 		if room >= len(p) {
@@ -316,6 +377,107 @@ func (t *respTap) write(p []byte) {
 	t.tail = append(t.tail, p...)
 	if len(t.tail) > t.tailLimit {
 		t.tail = t.tail[len(t.tail)-t.tailLimit:]
+	}
+	if watch {
+		t.watch(p)
+	}
+}
+
+// watch scans complete SSE frames as they arrive. It keeps only the unclosed
+// tail and reuses its buffer, so long streams cost no per-frame allocations.
+func (t *respTap) watch(p []byte) {
+	t.watchLine = append(t.watchLine, p...)
+	consumed := 0
+	for {
+		start, end, ok := frameEndAt(t.watchLine[consumed:], false)
+		if !ok {
+			break
+		}
+		t.noteFrame(t.watchLine[consumed:consumed+start], true)
+		consumed += end
+	}
+	if consumed > 0 {
+		n := copy(t.watchLine, t.watchLine[consumed:])
+		t.watchLine = t.watchLine[:n]
+	}
+	if len(t.watchLine) > sseWatchLimit {
+		n := copy(t.watchLine, t.watchLine[len(t.watchLine)-sseWatchLimit:])
+		t.watchLine = t.watchLine[:n]
+	}
+}
+
+// notePartial recognizes a protocol in the tail left at EOF. A trailing lone CR
+// is held back while bytes are still arriving, so at EOF the delimiters it may
+// have completed are resolved first: a frame closed by one is a finished event
+// and may carry a terminal. Only what remains unclosed is a partial frame.
+func (t *respTap) notePartial() {
+	for len(t.watchLine) > 0 {
+		start, end, ok := frameEndAt(t.watchLine, true)
+		if !ok {
+			break
+		}
+		t.noteFrame(t.watchLine[:start], true)
+		n := copy(t.watchLine, t.watchLine[end:])
+		t.watchLine = t.watchLine[:n]
+	}
+	if len(t.watchLine) > 0 {
+		t.noteFrame(t.watchLine, false)
+	}
+}
+
+// noteFrame reads one SSE frame. Only top-level JSON fields are examined, so
+// a tool argument containing {"type":"message_stop"} cannot fake completion.
+func (t *respTap) noteFrame(frame []byte, closed bool) {
+	var event string
+	var data [][]byte
+	for _, line := range sseLines(frame) {
+		line = bytes.TrimSpace(line)
+		switch {
+		case bytes.HasPrefix(line, []byte("event:")):
+			event = string(bytes.TrimSpace(line[len("event:"):]))
+		case bytes.HasPrefix(line, []byte("data:")):
+			data = append(data, bytes.TrimSpace(line[len("data:"):]))
+		}
+	}
+	if len(data) == 0 {
+		return // a lone event: header is not a finished event
+	}
+	for _, d := range data {
+		if bytes.Equal(d, []byte("[DONE]")) {
+			t.protocol = true
+			if closed {
+				t.terminal = true
+			}
+			return
+		}
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(bytes.Join(data, []byte("\n")), &top) == nil {
+		if _, ok := top["choices"]; ok {
+			t.protocol = true
+		}
+		if raw, ok := top["type"]; ok {
+			var typ string
+			if json.Unmarshal(raw, &typ) == nil {
+				t.noteType(typ, closed)
+			}
+		}
+	}
+	t.noteType(event, closed)
+}
+
+func (t *respTap) noteType(name string, closed bool) {
+	switch name {
+	case "message_start", "message_delta", "content_block_start", "content_block_delta", "message_stop",
+		"response.created", "response.in_progress", "response.output_item.added", "response.output_item.done",
+		"response.completed", "response.failed", "response.incomplete", "error":
+		t.protocol = true
+	}
+	if closed {
+		switch name {
+		case "message_stop", "response.completed", "response.failed", "response.incomplete", "error":
+			t.terminal = true
+		}
 	}
 }
 

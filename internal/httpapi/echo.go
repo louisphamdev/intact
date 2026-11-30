@@ -26,9 +26,67 @@ type replyEditor struct {
 
 var (
 	modelField = regexp.MustCompile(`"model"\s*:\s*"(?:[^"\\]|\\.)*"`)
-	frameEnd   = regexp.MustCompile(`\r?\n\r?\n`)
 	nullUsage  = regexp.MustCompile(`,\s*"usage"\s*:\s*null|"usage"\s*:\s*null\s*,?`)
 )
+
+// findFrameEnd returns the bounds of the first blank line of an SSE frame:
+// from the first line break of the pair to the end of the second. CR, LF and
+// CRLF are line breaks, and a CRLF counts as one. A trailing lone CR is not a
+// break until final, so a CRLF split across writes is never read as two.
+func findFrameEnd(b []byte, final bool) []int {
+	s, e, ok := frameEndAt(b, final)
+	if !ok {
+		return nil
+	}
+	return []int{s, e}
+}
+
+// frameEndAt is the allocation-free form used by the streaming watcher.
+func frameEndAt(b []byte, final bool) (start, end int, ok bool) {
+	lineStart, prev := 0, -1
+	for i := 0; i < len(b); {
+		if b[i] != '\r' && b[i] != '\n' {
+			i++
+			continue
+		}
+		at := i
+		if b[i] == '\r' {
+			if i+1 == len(b) && !final {
+				return 0, 0, false
+			}
+			if i+1 < len(b) && b[i+1] == '\n' {
+				i += 2
+			} else {
+				i++
+			}
+		} else {
+			i++
+		}
+		if at == lineStart && prev >= 0 {
+			return prev, i, true
+		}
+		prev, lineStart = at, i
+	}
+	return 0, 0, false
+}
+
+// sseLines splits an SSE fragment on CR, LF or CRLF, counting a CRLF once.
+func sseLines(b []byte) [][]byte {
+	var out [][]byte
+	for len(b) > 0 {
+		i := bytes.IndexAny(b, "\r\n")
+		if i < 0 {
+			return append(out, b)
+		}
+		out = append(out, b[:i])
+		sep := b[i]
+		b = b[i+1:]
+		if sep == '\r' && len(b) > 0 && b[0] == '\n' {
+			b = b[1:]
+		}
+	}
+	return out
+}
 
 // newReplyEditor returns w itself when there is nothing to edit.
 func newReplyEditor(w http.ResponseWriter, callerModel, upstreamModel string, dropUsage bool, names map[string]string) (http.ResponseWriter, func()) {
@@ -69,7 +127,7 @@ func (e *replyEditor) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	for {
-		loc := frameEnd.FindIndex(e.pending)
+		loc := findFrameEnd(e.pending, false)
 		if loc == nil {
 			return len(p), nil
 		}
@@ -88,7 +146,11 @@ func (e *replyEditor) Flush() {
 	_ = http.NewResponseController(e.ResponseWriter).Flush()
 }
 
-func (e *replyEditor) finish() {
+// endPending closes a partial frame held by the editor so a frame written
+// after it starts at its own SSE delimiter. The tail is malformed by
+// definition; it is rewritten and closed rather than swallowing the next
+// frame.
+func (e *replyEditor) endPending() {
 	if len(e.pending) == 0 {
 		return
 	}
@@ -96,10 +158,33 @@ func (e *replyEditor) finish() {
 	e.pending = nil
 	if e.stream {
 		out = e.frame(out)
-	} else {
-		out = e.setModel(out)
+		if len(out) > 0 {
+			out = append(out, '\n', '\n')
+		}
 	}
-	e.ResponseWriter.Write(out)
+	if len(out) > 0 {
+		e.ResponseWriter.Write(out)
+	}
+	e.Flush()
+}
+
+func (e *replyEditor) finish() {
+	for len(e.pending) > 0 {
+		out := e.pending
+		e.pending = nil
+		if e.stream {
+			if loc := findFrameEnd(out, true); loc != nil {
+				e.pending = out[loc[1]:]
+				out = out[:loc[1]]
+			}
+			out = e.frame(out)
+		} else {
+			out = e.setModel(out)
+		}
+		if len(out) > 0 {
+			e.ResponseWriter.Write(out)
+		}
+	}
 	e.Flush()
 }
 
@@ -136,7 +221,7 @@ func (e *replyEditor) setModel(b []byte) []byte {
 
 // usageOnly reports the chunk that carries usage and no choice.
 func usageOnly(frame []byte) bool {
-	for _, line := range bytes.Split(frame, []byte("\n")) {
+	for _, line := range sseLines(frame) {
 		line = bytes.TrimSpace(line)
 		if !bytes.HasPrefix(line, []byte("data:")) {
 			continue

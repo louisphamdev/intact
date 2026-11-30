@@ -131,7 +131,8 @@ func TestProxyRecordsUsageOnStreamLargerThanTapLimit(t *testing.T) {
 		`data: {"type":"message_start","message":{"model":"claude-opus-4-8","usage":{"input_tokens":78,"output_tokens":1}}}` + "\n\n" +
 		filler +
 		"event: message_delta\n" +
-		`data: {"type":"message_delta","usage":{"output_tokens":56}}` + "\n\n"
+		`data: {"type":"message_delta","usage":{"output_tokens":56}}` + "\n\n" +
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

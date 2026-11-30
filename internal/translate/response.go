@@ -445,6 +445,7 @@ type Flusher interface {
 // truncated stream is not a completed one.
 func sseEvents(r io.Reader, each func(event, data string) bool) error {
 	sc := bufio.NewScanner(r)
+	sc.Split(splitSSELine)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	var event string
 	var data []string
@@ -466,6 +467,30 @@ func sseEvents(r io.Reader, each func(event, data string) bool) error {
 		each(event, strings.Join(data, "\n"))
 	}
 	return sc.Err()
+}
+
+// splitSSELine is a bufio.SplitFunc for SSE lines. CR, LF and CRLF are all
+// line breaks, and a CRLF is one break, never two. A trailing lone CR waits
+// for the next byte so a CRLF split across reads is not read as a blank line.
+func splitSSELine(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '\r':
+			if i+1 == len(data) && !atEOF {
+				return 0, nil, nil
+			}
+			if i+1 < len(data) && data[i+1] == '\n' {
+				return i + 2, data[:i], nil
+			}
+			return i + 1, data[:i], nil
+		case '\n':
+			return i + 1, data[:i], nil
+		}
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
 }
 
 // AnthropicStreamToOpenAI reads a Messages event stream and writes the

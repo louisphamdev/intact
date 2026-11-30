@@ -1237,11 +1237,12 @@ func firstSSEEvent(r io.Reader, max int) []byte {
 	from, scan := 0, 0 // start of the frame looked at; bytes before scan hold no delimiter
 	deadline := time.Now().Add(sseCommentWait.Get())
 	for len(head) < max {
-		if loc := frameEnd.FindIndex(head[scan:]); loc != nil {
-			if !isCommentFrame(head[from : scan+loc[0]]) {
+		if loc := findFrameEnd(head[scan:], false); loc != nil {
+			start, end := scan+loc[0], scan+loc[1]
+			if !isCommentFrame(head[from:start]) {
 				break
 			}
-			from, scan = scan+loc[1], scan+loc[1]
+			from, scan = end, end
 			continue
 		}
 		// A delimiter split across reads starts at most its own length before the end.
@@ -1265,7 +1266,7 @@ func firstSSEEvent(r io.Reader, max int) []byte {
 // firstEventFrame returns the first frame of head that is not a comment frame, without its delimiter.
 func firstEventFrame(head []byte) []byte {
 	for {
-		loc := frameEnd.FindIndex(head)
+		loc := findFrameEnd(head, true)
 		if loc == nil {
 			return head
 		}
@@ -1278,8 +1279,8 @@ func firstEventFrame(head []byte) []byte {
 
 // isCommentFrame reports whether every line of an SSE frame is a comment.
 func isCommentFrame(frame []byte) bool {
-	for _, line := range bytes.Split(frame, []byte("\n")) {
-		if line = bytes.TrimRight(line, "\r"); len(line) > 0 && line[0] != ':' {
+	for _, line := range sseLines(frame) {
+		if len(line) > 0 && line[0] != ':' {
 			return false
 		}
 	}
@@ -1293,8 +1294,8 @@ func isEncryptedContentRefusal(head []byte) bool {
 	if !bytes.Contains(head, []byte("invalid_encrypted_content")) {
 		return false
 	}
-	for _, line := range bytes.Split(head, []byte("\n")) {
-		data, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("data:"))
+	for _, line := range sseLines(head) {
+		data, ok := bytes.CutPrefix(line, []byte("data:"))
 		if !ok {
 			continue
 		}

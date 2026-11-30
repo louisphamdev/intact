@@ -163,3 +163,34 @@ func TestFromEnvIsNilUntilAProviderIsSet(t *testing.T) {
 		t.Errorf("config = %+v", c)
 	}
 }
+
+func TestSearXNGNeedsNoKeyAndIsCutToCount(t *testing.T) {
+	srv, last, _ := fakeService(t, `{"results":[
+		{"title":"A","url":"https://a","content":"one","publishedDate":"2026-11-29T08:00:00"},
+		{"title":"B","url":"https://b","content":"two","publishedDate":null},
+		{"title":"C","url":"https://c","content":"three"}]}`)
+	s, err := New(Config{Provider: "searxng", BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Search(context.Background(), "go 1.27", 2)
+	if err != nil || len(res) != 2 || res[0].URL != "https://a" || res[0].Snippet != "one" || res[0].Age != "2026-11-29" || res[1].Age != "" {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+	if last.Method != http.MethodGet || last.URL.Path != "/search" || last.URL.Query().Get("format") != "json" || last.URL.Query().Get("q") != "go 1.27" {
+		t.Errorf("request = %s %s", last.Method, last.URL)
+	}
+}
+
+func TestSearXNGWithEveryEngineDownIsAnError(t *testing.T) {
+	srv, _, _ := fakeService(t, `{"results":[],"unresponsive_engines":[["google","CAPTCHA"],["bing","timeout"]]}`)
+	s, _ := New(Config{Provider: "searxng", BaseURL: srv.URL})
+	if _, err := s.Search(context.Background(), "q", 3); err == nil || !strings.Contains(err.Error(), "CAPTCHA") {
+		t.Errorf("err = %v", err)
+	}
+	srv2, _, _ := fakeService(t, `{"results":[]}`)
+	s2, _ := New(Config{Provider: "searxng", BaseURL: srv2.URL})
+	if res, err := s2.Search(context.Background(), "q", 3); err != nil || len(res) != 0 {
+		t.Errorf("a search with no hits is not an error: res = %v, err = %v", res, err)
+	}
+}

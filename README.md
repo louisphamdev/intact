@@ -61,9 +61,10 @@ To build from source, see [Getting started](docs/getting-started.md).
 - **Web search and server tools.** A client that declares Anthropic's hosted
   `web_search` tool gets the search run here: intact searches, gives the model
   the results, and hands the client the blocks Anthropic's servers would have
-  sent. With an active Antigravity account it searches through Google Search
-  grounding and needs no key; otherwise name a search service
-  (`INTACT_SEARCH_PROVIDER` and `INTACT_SEARCH_KEY`). The same loop runs the
+  sent. It calls the search service you name with `INTACT_SEARCH_PROVIDER`:
+  a self-hosted SearXNG, which needs no key, or Brave, Tavily, Serper or Exa
+  with `INTACT_SEARCH_KEY`. With none set, the search answers that it is not
+  set up. The same loop runs the
   tools Anthropic runs on its own servers: the MCP connector, tool search and
   web fetch.
 - **Model management.** A table per provider shows each model with an on/off

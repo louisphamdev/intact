@@ -36,8 +36,13 @@ type Searcher interface {
 	Search(ctx context.Context, query string, count int) ([]Result, error)
 }
 
-// Providers are the search services intact can call, each with its own key.
-var Providers = []string{"brave", "tavily", "serper", "exa"}
+// Providers are the search services intact can call. SearXNG is self-hosted and
+// needs no key; each other service needs its own.
+var Providers = []string{"searxng", "brave", "tavily", "serper", "exa"}
+
+// searxngURL is where a SearXNG on the same host listens when INTACT_SEARCH_URL
+// does not say otherwise.
+const searxngURL = "http://127.0.0.1:8888"
 
 // Config says which service to call and how.
 type Config struct {
@@ -75,14 +80,17 @@ func New(c Config) (Searcher, error) {
 	if c.Client == nil {
 		c.Client = http.DefaultClient
 	}
+	switch c.Provider {
+	case "searxng":
+		return &service{c: c}, nil
+	case "brave", "tavily", "serper", "exa":
+	default:
+		return nil, fmt.Errorf("unknown search provider %q; use one of %s", c.Provider, strings.Join(Providers, ", "))
+	}
 	if c.Key == "" {
 		return nil, fmt.Errorf("the %s search needs a key (INTACT_SEARCH_KEY)", c.Provider)
 	}
-	switch c.Provider {
-	case "brave", "tavily", "serper", "exa":
-		return &service{c: c}, nil
-	}
-	return nil, fmt.Errorf("unknown search provider %q; use one of %s", c.Provider, strings.Join(Providers, ", "))
+	return &service{c: c}, nil
 }
 
 // DefaultCount is how many results a search asks for when Count is unset or
@@ -107,6 +115,8 @@ func (s *service) Search(ctx context.Context, query string, count int) ([]Result
 	ctx, cancel := context.WithTimeout(ctx, s.c.Timeout)
 	defer cancel()
 	switch s.c.Provider {
+	case "searxng":
+		return s.searxng(ctx, query, count)
 	case "brave":
 		return s.brave(ctx, query, count)
 	case "tavily":
@@ -156,6 +166,43 @@ func (s *service) post(ctx context.Context, url string, header map[string]string
 		req.Header.Set(k, v)
 	}
 	return s.do(req, out)
+}
+
+// searxng asks a SearXNG instance, whose settings must allow the json format.
+func (s *service) searxng(ctx context.Context, query string, count int) ([]Result, error) {
+	u := s.base(searxngURL) + "/search?format=json&q=" + url.QueryEscape(query)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	var out struct {
+		Results []struct {
+			Title         string `json:"title"`
+			URL           string `json:"url"`
+			Content       string `json:"content"`
+			PublishedDate string `json:"publishedDate"`
+		} `json:"results"`
+		Unresponsive [][]any `json:"unresponsive_engines"`
+	}
+	if err := s.do(req, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Results) == 0 && len(out.Unresponsive) > 0 {
+		return nil, fmt.Errorf("searxng found nothing; engines that did not answer: %v", out.Unresponsive)
+	}
+	var res []Result
+	for _, r := range out.Results {
+		if len(res) == count {
+			break
+		}
+		age := r.PublishedDate
+		if i := strings.IndexByte(age, 'T'); i > 0 {
+			age = age[:i]
+		}
+		res = append(res, Result{Title: r.Title, URL: r.URL, Snippet: r.Content, Age: age})
+	}
+	return res, nil
 }
 
 func (s *service) brave(ctx context.Context, query string, count int) ([]Result, error) {

@@ -103,9 +103,6 @@ func (a *api) newOutbound(r *http.Request, p provider.Provider, providerID, path
 	if len(p.CredentialBeta) > 0 {
 		out.Header.Set("Anthropic-Beta", withBetas(strings.Join(out.Header.Values("Anthropic-Beta"), ","), p.CredentialBeta))
 	}
-	for k, v := range p.Identity {
-		out.Header.Set(k, v)
-	}
 	if p.RequestIDHeader != "" {
 		out.Header.Set(p.RequestIDHeader, newRequestID())
 	}
@@ -117,12 +114,17 @@ func (a *api) newOutbound(r *http.Request, p provider.Provider, providerID, path
 	if p.SessionHeader != "" && out.Header.Get(p.SessionHeader) == "" {
 		out.Header.Set(p.SessionHeader, sessionFor(providerID, secret))
 	}
-	// Header filters run after the defaults and the identity, so they can drop
-	// one of those too; the credential itself is never dropped.
+	// Header filters run after the defaults, so they can drop them; the credential
+	// itself is never dropped.
 	for _, h := range filter.Headers(a.rulesFor(providerID)) {
 		if h != http.CanonicalHeaderKey(p.AuthHeader) {
 			out.Header.Del(h)
 		}
+	}
+	// Provider identity is pinned: it wins over caller headers and header filters.
+	// Re-apply it last, immediately before the request is sent.
+	for k, v := range p.Identity {
+		out.Header.Set(k, v)
 	}
 	if p.AuthHeader != "" {
 		out.Header.Set(p.AuthHeader, p.AuthPrefix+secret)

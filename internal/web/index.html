@@ -449,26 +449,6 @@
 
 <script>
 const VI={
-// profiles
-'Profiles':'Nhóm tài khoản',
-'Profile {0}':'Nhóm {0}','{0} account':'{0} tài khoản','{0} accounts':'{0} tài khoản',
-'See all {0} accounts':'Xem tất cả {0} tài khoản',
-'See all {0} accounts of {1}':'Xem tất cả {0} tài khoản của {1}',
-'Viewing profile {0}: only its {1} account(s) are listed here. Callers named {2} reach those accounts alone.':'Đang xem nhóm {0}: chỉ liệt kê {1} tài khoản của nhóm này. Call đặt tên {2} chỉ dùng đúng các tài khoản đó.','Profile':'Nhóm','No members yet':'Chưa có tài khoản nào',
-'No profile yet. A profile is a named group of these accounts: callers that name it get those accounts alone.':'Chưa có nhóm nào. Nhóm là bộ tài khoản đặt tên: ai gọi tới tên nhóm sẽ chỉ dùng đúng các tài khoản đó.',
-'Delete profile "{0}"? The accounts stay.':'Xoá nhóm "{0}"? Các tài khoản vẫn giữ nguyên.',
-'Delete this profile. The accounts stay.':'Xoá nhóm này. Các tài khoản vẫn giữ nguyên.',
-'Edit this profile: its accounts and its models':'Sửa nhóm này: tài khoản và model của nó',
-'Profile added':'Đã thêm nhóm',
-'A call named {0} reaches this profile\'s members alone; every other call of {1} keeps using all accounts.':'Call đặt tên {0} chỉ dùng đúng các tài khoản của nhóm này; mọi call khác của {1} vẫn dùng toàn bộ tài khoản.',
-'All models':'Mọi model','No profile yet. A profile is a named group of these accounts, and optionally of their models.':'Chưa có nhóm nào. Nhóm là bộ tài khoản đặt tên, và tuỳ chọn cả danh sách model riêng.',
-'A call named {0} reaches this profile\'s members alone, and only its own models when it has a list of its own; every other call of {1} keeps using all accounts.':'Call đặt tên {0} chỉ dùng đúng tài khoản của nhóm này, và chỉ dùng model riêng của nhóm khi nhóm có danh sách riêng; mọi call khác của {1} vẫn dùng toàn bộ tài khoản.',
-'{0} accounts':'{0} tài khoản','{0} models':'{0} model',
-'A profile serves its own accounts and models alone.':'Mỗi nhóm chỉ dùng đúng tài khoản và model riêng của nó.',
-'next: {0} · {1} in a row':'lượt tiếp: {0} · {1} liên tiếp',
-'Whose turn the next request of this profile goes to':'Lượt tiếp theo của nhóm này đi tới tài khoản nào',
-'Fetch models':'Tải model','Fetch the model list first.':'Tải danh sách model trước.',
-"Read the model list through this profile\'s own accounts":'Đọc danh sách model qua chính các tài khoản của nhóm này',
 // copies of a provider
 'Copy of {0}':'Bản sao của {0}','Created':'Đã tạo','Move':'Chuyển','To':'Sang','Call it as':'Gọi bằng',
 'A second {0} with its own accounts, rotation and models':'Một {0} thứ hai với tài khoản, xoay vòng và model riêng',
@@ -593,7 +573,7 @@ const VI={
 "The one the provider's app registered. The browser ends there; the person pastes that address back.":'Địa chỉ mà app của provider đã đăng ký. Trình duyệt sẽ dừng ở đó; người dùng dán địa chỉ ấy lại.',
 'Device code URL':'Device code URL','Verification page':'Trang xác nhận','Only when the device answer names none.':'Chỉ cần khi provider không trả trang xác nhận.',
 'Token URL':'Token URL','Client ID':'Client ID','Client secret':'Client secret','Scope':'Scope','Extra authorize parameters':'Tham số authorize thêm',
-'One per line, name=value.':'Mỗi dòng một tham số, tên=giá trị.','No PKCE (the provider refuses it)':'Không dùng PKCE (provider không nhận)','Send thinking back as reasoning_content on tool calls (DeepSeek, Kimi thinking mode)':'Gửi lại thinking dưới dạng reasoning_content ở lượt gọi tool (DeepSeek, Kimi chế độ thinking)',
+'One per line, name=value.':'Mỗi dòng một tham số, tên=giá trị.','No PKCE (the provider refuses it)':'Không dùng PKCE (provider không nhận)','Send thinking back as reasoning_content on tool calls (DeepSeek, Kimi thinking mode)':'Gửi lại thinking dưới dạng reasoning_content ở lượt gọi tool (DeepSeek, Kimi chế độ thinking)','Always call as a stream (the provider refuses stream: false)':'Luôn gọi dạng stream (provider không nhận stream: false)',
 'Token requests as JSON (not a form)':'Gửi token request dạng JSON (không phải form)','Color':'Màu','Icon URL':'URL icon',
 'Paste a definition, or copy this one to declare the provider elsewhere.':'Dán một định nghĩa, hoặc sao chép định nghĩa này để khai báo ở nơi khác.',
 'JSON: {0}':'JSON: {0}','Form':'Form','Edit provider · {0}':'Sửa provider · {0}','Definition':'Định nghĩa','Copy the definition as JSON':'Sao chép định nghĩa dạng JSON',
@@ -818,7 +798,6 @@ async function api(path,opts){
   return d;
 }
 const postJSON=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-const putJSON=(path,body)=>api(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
 // A form sends once: a second submit while the first is in flight is dropped.
 function guard(f){if(f.dataset.busy)return true;f.dataset.busy='1';const b=f.querySelector('button[type=submit]');b.disabled=true;b.setAttribute('aria-busy','true');return false}
@@ -886,7 +865,7 @@ function route(){
   if(page==='errors')return viewErrors(v,parts[1]);
   if(page==='alerts')return viewAlerts(v);
   if(page==='quota')return viewQuota(v,parts[1]);
-  if(page==='providers'&&parts[1])return viewProvider(v,decodeURIComponent(parts[1]),decodeURIComponent(parts[2]||''));
+  if(page==='providers'&&parts[1])return viewProvider(v,decodeURIComponent(parts[1]));
   if(page!=='providers'){location.hash='#/providers';return}
   viewProviders(v);
 }
@@ -1021,231 +1000,21 @@ function viewProviders(v){
   v.append(body);
   q.oninput=()=>{const s=q.value.trim().toLowerCase();
     for(const c of body.querySelectorAll('.pcard'))c.hidden=!!s&&!c.dataset.q.includes(s)};
-  // Profiles: one card each, opening the profile's tab on its provider page.
-  (async()=>{
-    let list=[];
-    try{list=(await api('/profiles')).profiles||[]}catch(e){return}
-    if(!list.length)return;
-    const known=new Set(S.accounts.map(a=>a.provider));
-    list=list.filter(pr=>known.has(pr.provider));
-    if(!list.length)return;
-    const card=pr=>el('a',{class:'pcard',href:'#/providers/'+encodeURIComponent(pr.provider)+'/'+pr.name},
-      avatar(pr.provider),
-      el('div',{style:'min-width:0'},
-        el('div',{class:'nm',text:pr.name}),
-        el('div',{style:'display:flex;gap:.45rem;align-items:center;flex-wrap:wrap'},
-          el('span',{class:'status on',text:pname(pr.provider)}),
-          el('span',{class:'badge',text:t('{0} accounts',pr.members.length)}),
-          el('span',{class:'badge',text:pr.models&&pr.models.length?t('{0} models',pr.models.length):t('All models')}))));
-    body.prepend(el('div',{class:'sec'},
-      el('div',{class:'sech'},el('h2',{class:'grow'},'Profiles'),
-        el('span',{class:'faint small',text:t('A profile serves its own accounts and models alone.')})),
-      el('div',{class:'pgrid'},list.map(card))));
-  })();
 }
 
-// ---- Profiles
-// A profile is a named group of this provider's accounts, and optionally a
-// named subset of its models. A caller that names the profile
-// ("<provider>-<name>/<model>") is served by the group's members alone, and
-// by its own models only when it has a list of its own; every other call of
-// the provider keeps using all of its accounts and all of its models.
-// Each profile has its own rotation cursor and fetches its models through
-// its own accounts, so two profiles of one provider run apart.
-function profilesCard(p,list,models,tab){
-  let profiles=[];
-  const body=el('div');
-  const tabsBox=el('div',{class:'tabs',role:'tablist'});
-  let cur=tab||'';
-  const byId=new Map(list.map(a=>[a.id,a]));
-  const label=id=>{const a=byId.get(id);return a?(a.label||a.id):short(id)};
-  const prefix=pr=>el('span',{class:'mono faint',text:p+'-'+pr.name+'/<model>'});
-  const members=pr=>pr.members.length
-    ?pr.members.map(id=>el('span',{class:'badge',title:id,text:label(id)}))
-    :[el('span',{class:'faint small',text:t('No members yet')})];
-  const modelsChip=pr=>pr.models&&pr.models.length
-    ?pr.models.map(m=>el('span',{class:'badge accent',text:m}))
-    :[el('span',{class:'faint small',text:t('All models')})];
-  const checkList=pr=>{const chosen=new Set(pr?pr.members:[]);
-    return list.map(a=>el('input',{type:'checkbox',checked:chosen.has(a.id),'data-id':a.id,'aria-label':a.label||a.id}))};
-  const wrapChecks=boxes=>boxes.map(c=>el('label',{style:'display:inline-flex;gap:.35rem;align-items:center'},c,el('span',{text:label(c.dataset.id)})));
-  const buttons=(save,cancel)=>el('span',{style:'display:inline-flex;gap:.5rem'},
-    el('button',{class:'primary',type:'button',onclick:save},tr('Save')),
-    el('button',{class:'ghost',type:'button',onclick:cancel},tr('Cancel')));
-
-  // One profile's panel: its models (fetched through its own accounts), its
-  // rotation turn, its members, and the save and delete buttons.
-  function panel(pr){
-    const rotLine=el('span',{class:'small faint',title:t('Whose turn the next request of this profile goes to')});
-    const loadRot=async()=>{try{const r=await api('/profiles/'+pr.id+'/rotation');
-      rotLine.textContent=t('next: {0} · {1} in a row',label(r.next||''),r.used||0)}catch(e){}};
-    let poll;
-    const stop=()=>{if(poll)clearTimeout(poll);poll=null};
-    const start=()=>{if(poll)return;const tick=async()=>{if(!body.isConnected){stop();return}
-      if(!document.hidden)await loadRot();poll=setTimeout(tick,5000)};tick()};
-
-    // Read-only view of the panel.
-    const view=el('div',{class:'row'});
-    const paintView=()=>{
-      view.replaceChildren(
-        el('div',{style:'min-width:0;flex:1'},
-          el('div',{style:'display:flex;gap:.5rem;align-items:center;flex-wrap:wrap'},el('b',{text:pr.name}),prefix(pr),rotLine),
-          el('div',{style:'display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem'},members(pr)),
-          el('div',{style:'display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem'},modelsChip(pr))),
-        el('span',{style:'display:inline-flex;gap:.5rem'},
-          el('button',{class:'ghost',type:'button',title:t('Edit this profile: its accounts and its models'),onclick:edit},svg(ICON.edit),'Edit'),
-          el('button',{class:'danger',type:'button',title:t('Delete this profile. The accounts stay.'),onclick:del},svg(ICON.trash),'Delete')));
-      loadRot();
-    };
-    // Editor: the same data, writable.
-    const editor=el('div',{class:'row'});
-    function edit(){
-      const boxes=checkList(pr);
-      const own=!!(pr.models&&pr.models.length);
-      const chosenE=new Set(pr.models||[]);
-      const allE=el('input',{type:'checkbox',checked:!own,'aria-label':t('All models')});
-      const ebox=el('div',{style:'display:grid;gap:.25rem;max-height:18rem;overflow:auto;margin-top:.4rem'});
-      const paintE=()=>{ebox.hidden=allE.checked;if(allE.checked)return;
-        ebox.replaceChildren(...(models.length?models:[{id:''}]).map(m=>{
-          if(!m.id)return el('span',{class:'small faint',text:t('Fetch the model list first.')});
-          const cb=el('input',{type:'checkbox',checked:chosenE.has(m.id),'data-model':m.id,'aria-label':m.id});
-          cb.onchange=()=>{cb.checked?chosenE.add(m.id):chosenE.delete(m.id)};
-          return el('label',{style:'display:flex;gap:.4rem;align-items:center'},cb,el('span',{class:'mono small',text:m.id}));
-        }))};
-      const fetchBtn=el('button',{class:'ghost',type:'button',title:t('Read the model list through this profile\'s own accounts')},t('Fetch models'));
-      fetchBtn.onclick=async()=>{fetchBtn.disabled=true;
-        try{const d=await api('/profiles/'+pr.id+'/models?refresh=1');
-          models=(d.models||[]).map(x=>({id:x}));paintE()}
-        catch(e){alert(e.message)}
-        fetchBtn.disabled=false};
-      const ebar=el('div',{style:'display:flex;gap:.9rem;align-items:center;flex-wrap:wrap'},fetchBtn);
-      ebox.before(ebar);
-      allE.onchange=paintE;paintE();
-      editor.replaceChildren(
-        el('div',{style:'min-width:0;flex:1;display:grid;gap:.6rem'},
-          el('div',{style:'display:flex;gap:.9rem;align-items:center;flex-wrap:wrap'},el('b',{text:pr.name}),...wrapChecks(boxes)),
-          el('div',{},
-            el('label',{style:'display:inline-flex;gap:.4rem;align-items:center'},
-              allE,el('span',{text:t('All models')})),ebox)),
-        buttons(async()=>{
-          const ids=boxes.filter(b=>b.checked).map(b=>b.dataset.id);
-          const ms=allE.checked?[]:[...chosenE];
-          try{pr=Object.assign(pr,await putJSON('/profiles/'+pr.id,{members:ids,models:ms}));
-            profiles=profiles.map(x=>x.id===pr.id?pr:x);
-            body.replaceChildren(panel(pr));paintTabs();toast('Saved')}
-          catch(e){alert(e.message)}
-        },()=>body.replaceChildren(panel(pr))));
-      body.replaceChildren(editor);
-    }
-    async function del(){
-      if(!confirm(t('Delete profile "{0}"? The accounts stay.',pr.name)))return;
-      try{await postJSON('/profiles/'+pr.id+'/delete',{});profiles=profiles.filter(x=>x.id!==pr.id);paint()}catch(e){alert(e.message)}
-    }
-    paintView();
-    return el('div',{},view);
-  }
-
-  // The add form, with both pickers.
-  const addBox=el('div');
-  function add(){
-    const name=el('input',{placeholder:'name',style:'min-height:30px;padding:.2rem .5rem;max-width:10rem','aria-label':'Profile name'});
-    const boxes=checkList(null);
-    const allA=el('input',{type:'checkbox',checked:true,'aria-label':t('All models')});
-    const chosenA=new Set();
-    const abox=el('div',{style:'display:grid;gap:.25rem;max-height:18rem;overflow:auto;margin-top:.4rem'});
-    const paintA=()=>{abox.hidden=allA.checked;if(allA.checked)return;
-      abox.replaceChildren(...(models.length?models:[{id:''}]).map(m=>{
-        if(!m.id)return el('span',{class:'small faint',text:t('Fetch the model list first.')});
-        const cb=el('input',{type:'checkbox',checked:chosenA.has(m.id),'data-model':m.id,'aria-label':m.id});
-        cb.onchange=()=>{cb.checked?chosenA.add(m.id):chosenA.delete(m.id)};
-        return el('label',{style:'display:flex;gap:.4rem;align-items:center'},cb,el('span',{class:'mono small',text:m.id}));
-      }))};
-    allA.onchange=paintA;paintA();
-    const form=el('div',{class:'row'},
-      el('div',{style:'min-width:0;flex:1;display:grid;gap:.6rem'},
-        el('div',{style:'display:flex;gap:.9rem;align-items:center;flex-wrap:wrap'},name,...wrapChecks(boxes)),
-        el('div',{},el('label',{style:'display:inline-flex;gap:.4rem;align-items:center'},allA,el('span',{text:t('All models')})),abox)),
-      buttons(async()=>{
-        const n=name.value.trim();
-        if(!n){name.focus();return}
-        try{const pr=await postJSON('/profiles',{provider:p,name:n,
-            members:boxes.filter(b=>b.checked).map(b=>b.dataset.id),
-            models:allA.checked?[]:[...chosenA]});
-          profiles.push(pr);cur=n;form.remove();paint();toast('Profile added')}
-        catch(e){alert(e.message)}
-      },()=>form.remove()));
-    addBox.replaceChildren(form);name.focus();
-  }
-
-  function paintTabs(){
-    // The tabs stay with one profile left: a profile keeps its tab, and the
-    // tab is only gone when no profile is.
-    tabsBox.hidden=!profiles.length;
-    tabsBox.replaceChildren(...profiles.map(pr=>el('a',{role:'tab',
-      href:'#/providers/'+encodeURIComponent(p)+'/'+pr.name,
-      'aria-selected':String(pr.name===cur),class:pr.name===cur?'on':''},pr.name)));
-  }
-  function paint(){
-    if(!profiles.length){
-      tabsBox.hidden=true;
-      body.replaceChildren(el('div',{class:'empty',style:'padding:1rem 1.25rem'},
-        el('span',{class:'faint',text:t('No profile yet. A profile is a named group of these accounts, and optionally of their models.')})));
-      return;
-    }
-    if(!profiles.some(pr=>pr.name===cur))cur=profiles[0].name;
-    paintTabs();
-    const pr=profiles.find(x=>x.name===cur);
-    body.replaceChildren(panel(pr),addBox);
-    addBox.hidden=false;
-  }
-  const box=el('div',{class:'card'},
-    el('div',{class:'cardh'},el('h2',{class:'grow'},'Profiles'),
-      el('button',{class:'ghost',type:'button',onclick:add},svg(ICON.plus),'Profile')),
-    el('div',{class:'small faint',style:'padding:.55rem 1.25rem;border-bottom:1px solid var(--line)'},
-      t('A call named {0} reaches this profile\'s members alone, and only its own models when it has a list of its own; every other call of {1} keeps using all accounts. Each profile rotates and fetches models on its own.',p+'-<profile>/<model>',p)),
-    tabsBox,body);
-  body.replaceChildren(el('div',{class:'empty',style:'padding:1rem 1.25rem'},el('span',{class:'faint'},'…')));
-  (async()=>{try{profiles=(await api('/profiles')).profiles.filter(x=>x.provider===p)}catch(e){}paint()})();
-  return box;
-}
-
-async function viewProvider(v,p,tab){
-  const all=accountsOf(p),ok=wired(p);
-  // Khi URL đặt tên một profile, trang chỉ hiện đúng account của profile
-  // đó: tab "pro" là 1 account, tab "lite" là 5. Không có profile trong URL
-  // (xem tất cả) thì thấy mọi account của provider.
-  let list=all,prof=null;
-  if(tab){
-    try{
-      const d=await api('/profiles');
-      prof=(d.profiles||[]).find(x=>x.provider===p&&x.name===tab)||null;
-    }catch(e){}
-    if(!prof){location.hash='#/providers/'+encodeURIComponent(p);return}
-    const ids=new Set(prof.members);
-    list=all.filter(a=>ids.has(a.id));
-  }
+function viewProvider(v,p){
+  const list=accountsOf(p),ok=wired(p);
   header(el('div',{style:'display:flex;align-items:center;gap:.6rem'},
     el('a',{class:'crumb',href:'#/providers'},'Providers'),el('span',{class:'faint'},'›'),avatar(p,true),el('h1',{text:pname(p)}),authTag(p)),
-    prof
-      ? el('span',{style:'display:inline-flex;gap:.5rem;align-items:center;flex-wrap:wrap'},
-          el('b',{text:t('Profile {0}',prof.name)}),
-          el('span',{class:'faint small',text:t(list.length===1?'{0} account':'{0} accounts',list.length)}),
-          el('a',{class:'small',href:'#/providers/'+encodeURIComponent(p),text:t('See all {0} accounts',all.length)}))
-      : el('span',{style:'display:inline-flex;gap:.5rem;align-items:center;flex-wrap:wrap'},
-          t(list.length===1?'{0} connection':'{0} connections',list.length),
-          !isDeclared(p)&&ok?el('button',{class:'ghost',type:'button',title:t('A second {0} with its own accounts, rotation and models',pname(p)),onclick:()=>copyProvider(p)},svg(ICON.layers),'Copy'):null));
-  if(!ok)v.append(el('div',{class:'notice'},t('intact cannot call \"{0}\" yet, so these accounts are stored but not used.',pname(p))));
+    t(list.length===1?'{0} connection':'{0} connections',list.length),
+    !isDeclared(p)&&ok?el('button',{class:'ghost',type:'button',title:t('A second {0} with its own accounts, rotation and models',pname(p)),onclick:()=>copyProvider(p)},svg(ICON.layers),'Copy'):null);
+  if(!ok)v.append(el('div',{class:'notice'},t('intact cannot call "{0}" yet, so these accounts are stored but not used.',pname(p))));
   if(setupOf(p)==='account'&&list.some(a=>!a.baseUrl))v.append(el('div',{class:'notice'},'A connection without an account ID cannot be used. Delete it and add it again with the account ID.'));
   if(isCopy(p))v.append(copyCard(p));
   else if(isDeclared(p))v.append(defCard(p));
-  if(prof)v.append(el('div',{class:'notice',style:'display:flex;gap:.6rem;align-items:center;flex-wrap:wrap'},
-    el('span',{text:t('Viewing profile {0}: only its {1} account(s) are listed here. Callers named {2} reach those accounts alone.',prof.name,list.length,p+'-'+prof.name)}),
-    el('a',{href:'#/providers/'+encodeURIComponent(p),text:t('See all {0} accounts of {1}',all.length,pname(p))})));
   const loginBtn=LOGIN[baseOf(p)]||infoOf(p).flow?el('button',{class:'primary',type:'button',onclick:()=>startLogin(p)},svg(ICON.plus),'Login'):null;
   const keyBtn=ok&&setupOf(p)!=='oauth'?el('button',{class:loginBtn?'ghost':'primary',type:'button',onclick:()=>addAccount(p)},svg(ICON.plus),loginBtn?'Add token':'Add'):null;
-  // Thêm account khi đang xem một nhóm sẽ không cho account đó vào nhóm,
-  // nên nút thêm bị ẩn và chú thích nói rõ điều đó.
-  const addBtn=prof?null:(loginBtn||keyBtn?el('span',{style:'display:inline-flex;gap:.5rem'},loginBtn,keyBtn):null);
+  const addBtn=loginBtn||keyBtn?el('span',{style:'display:inline-flex;gap:.5rem'},loginBtn,keyBtn):null;
   // Rotation: whose turn it is, round-robin (N requests a turn) or fallback,
   // and the accounts' priority (the ▲▼ buttons).
   let rot={rotation:{mode:'round-robin',sticky:1,order:[]}};
@@ -1262,7 +1031,7 @@ async function viewProvider(v,p,tab){
   const stickyBox=el('label',{class:'small',style:'display:inline-flex;align-items:center;gap:.4rem',title:'How many requests in a row one account serves before the next takes over'},
     tr('Turn every'),sticky,tr('requests'));
   const modeNote=el('span',{class:'faint small'});
-  const rotBar=!prof&&list.length>1&&ok?el('div',{style:'display:flex;gap:1rem;align-items:center;flex-wrap:wrap;padding:.6rem 1.25rem;border-bottom:1px solid var(--line)'},
+  const rotBar=list.length>1&&ok?el('div',{style:'display:flex;gap:1rem;align-items:center;flex-wrap:wrap;padding:.6rem 1.25rem;border-bottom:1px solid var(--line)'},
     el('label',{style:'display:inline-flex;align-items:center;gap:.5rem;cursor:pointer',title:'On: accounts take turns. Off (fallback): the first account serves every request, the next only when it fails or is busy.'},
       el('span',{class:'switch'},rrSw,el('span')),el('b',{style:'font-size:.85rem'},'Round robin')),
     stickyBox,modeNote):null;
@@ -1312,21 +1081,12 @@ async function viewProvider(v,p,tab){
     list.length?rowsBox:el('div',{class:'empty'},el('b',{},'No connections yet'),ok?t('Add an API key to start using {0}.',pname(p)):null,addBtn),
     list.length&&addBtn?el('div',{style:'padding:.8rem 1.25rem;border-top:1px solid var(--line)'},addBtn):null);
   v.append(card);
-  // Profiles: named groups of this provider's accounts.
-  // The model list for the profile editor: the same table the Models card
-  // shows, loaded once here. The card is appended when it arrives, so the
-  // rest of the page paints first.
-  if(list.length)(async()=>{
-    let models=[];
-    try{const d=await api('/providers/'+encodeURIComponent(p)+'/model-table');models=d.models||[]}catch(e){}
-    v.append(profilesCard(p,all,models,tab));
-  })();
   // Keep "next" current while the page is open.
-  if(!prof&&list.length>1&&ok){const poll=async()=>{if(!card.isConnected)return;
+  if(list.length>1&&ok){const poll=async()=>{if(!card.isConnected)return;
     // A repaint rebuilds the rows and drops keyboard focus, so it runs only
     // when the rotation state changed.
     if(!document.hidden){try{const r=await api('/providers/'+p+'/rotation');if(JSON.stringify(r)!==JSON.stringify(rot)){rot=r;paint()}}catch(e){}}setTimeout(poll,5000)};poll()}
-  if(!prof&&ok&&activeOf(p).length)v.append(modelTable(p));
+  if(ok&&activeOf(p).length)v.append(modelTable(p));
   loadAcctTests();
 }
 // Account tests: one short call on that account alone. The last result of
@@ -2019,7 +1779,7 @@ async function declareProvider(id){
   const row=(label,node,hint,key)=>el('label',{class:'f','data-row':key||''},label,node,hint?el('span',{class:'faint small',text:tr(hint)}):null);
   const kind=el('select',{},DECL_KINDS.map(([k,n])=>el('option',{value:k,text:tr(n)})));
   const apiSel=el('select',{},[['openai','OpenAI Chat Completions'],['anthropic','Anthropic Messages'],['responses','OpenAI Responses'],['typesafe','TypeSafe System One']].map(([k,n])=>el('option',{value:k,text:n})));
-  const noPkce=el('input',{type:'checkbox',style:'width:auto;min-height:0'}),jsonTok=el('input',{type:'checkbox',style:'width:auto;min-height:0'}),replay=el('input',{type:'checkbox',style:'width:auto;min-height:0'});
+  const noPkce=el('input',{type:'checkbox',style:'width:auto;min-height:0'}),jsonTok=el('input',{type:'checkbox',style:'width:auto;min-height:0'}),replay=el('input',{type:'checkbox',style:'width:auto;min-height:0'}),streamOnly=el('input',{type:'checkbox',style:'width:auto;min-height:0'});
   const form=el('div',{style:'display:grid;gap:.85rem'},
     el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:.75rem;align-items:start'},
       row('Kind',kind),row('API standard',apiSel)),
@@ -2031,11 +1791,11 @@ async function declareProvider(id){
       row('Auth header',inp('authHeader',{placeholder:'Authorization'}),'Empty: Authorization (x-api-key for an Anthropic key)'),
       row('Auth prefix',inp('authPrefix',{placeholder:'Bearer '}),'Empty: "Bearer " (none for x-api-key)')),
     row('Extra headers',area('headers',{placeholder:'anthropic-beta: …\nX-Title: intact'}),'One per line, Name: value.'),
-    row('Identity headers',area('identity',{placeholder:'User-Agent: opencode/latest/2.3.0/cli\nx-opencode-session: ses_…'}),'One per line, Name: value. These replace whatever the caller sent, for an upstream that refuses an unrecognised client.'),
     row('Model list URL',inp('modelsUrl',{placeholder:'<base>/models'}),'Empty: <base>/models. "none": the provider has no list; the models below are the list.'),
     row('Quota URL',inp('quotaUrl',{placeholder:'https://api.example.com/quota'}),'Optional. Read with the account\'s credential; it answers {plan, windows}. {accountId} works only when the base URL has it too.'),
     row('Models',area('models',{placeholder:'model-a\nmodel-b'}),'One per line. Used when the list cannot be read, or as the list with "none".'),
     el('label',{style:'display:flex;gap:.5rem;align-items:center'},replay,tr('Send thinking back as reasoning_content on tool calls (DeepSeek, Kimi thinking mode)')),
+    el('label',{style:'display:flex;gap:.5rem;align-items:center'},streamOnly,tr('Always call as a stream (the provider refuses stream: false)')),
     el('div',{'data-oauth':'1',style:'display:grid;gap:.85rem;padding:.85rem;border:1px dashed var(--line);border-radius:10px'},
       el('b',{style:'font-size:.85rem'},'Sign-in'),
       row('Authorize URL',inp('authorizeUrl',{placeholder:'https://auth.example.com/oauth/authorize'}),null,'code'),
@@ -2055,14 +1815,14 @@ async function declareProvider(id){
   const fill=d=>{
     kind.value=d.kind||'apikey';apiSel.value=d.api||'openai';
     for(const k of ['id','name','baseUrl','authHeader','authPrefix','modelsUrl','quotaUrl','icon'])f[k].value=d[k]||'';
-    f.color.value=d.color||'#52525b';f.headers.value=kvText(d.headers);f.identity.value=kvText(d.identity);f.models.value=(d.models||[]).join('\n');replay.checked=!!d.replayReasoning;
+    f.color.value=d.color||'#52525b';f.headers.value=kvText(d.headers);f.models.value=(d.models||[]).join('\n');replay.checked=!!d.replayReasoning;streamOnly.checked=!!d.streamOnly;
     const o=d.oauth||{};for(const k of ['authorizeUrl','redirectUri','deviceCodeUrl','verifyUrl','tokenUrl','clientId','clientSecret','scope'])f[k].value=o[k]||'';
     f.extra.value=Object.entries(o.extra||{}).map(([k,v])=>k+'='+v).join('\n');noPkce.checked=!!o.noPkce;jsonTok.checked=!!o.jsonToken;
     f.id.readOnly=!!id;show();
   };
   const read=()=>{
     const d={id:f.id.value.trim(),name:f.name.value.trim(),kind:kind.value,api:apiSel.value,baseUrl:f.baseUrl.value.trim(),
-      authHeader:f.authHeader.value.trim(),authPrefix:f.authPrefix.value,headers:kvParse(f.headers.value,':'),identity:kvParse(f.identity.value,':'),
+      authHeader:f.authHeader.value.trim(),authPrefix:f.authPrefix.value,headers:kvParse(f.headers.value,':'),
       modelsUrl:f.modelsUrl.value.trim(),quotaUrl:f.quotaUrl.value.trim(),models:f.models.value.split('\n').map(s=>s.trim()).filter(Boolean),
       color:f.color.value==='#52525b'?'':f.color.value,icon:f.icon.value.trim()};
     if(kind.value!=='apikey')d.oauth={authorizeUrl:f.authorizeUrl.value.trim(),redirectUri:f.redirectUri.value.trim(),
@@ -2070,6 +1830,7 @@ async function declareProvider(id){
       clientId:f.clientId.value.trim(),clientSecret:f.clientSecret.value,scope:f.scope.value.trim(),
       extra:kvParse(f.extra.value,'='),noPkce:noPkce.checked,jsonToken:jsonTok.checked};
     if(replay.checked)d.replayReasoning=true;
+    if(streamOnly.checked)d.streamOnly=true;
     for(const k of Object.keys(d))if(d[k]===''||(typeof d[k]==='object'&&!Array.isArray(d[k])&&!Object.keys(d[k]).length)||(Array.isArray(d[k])&&!d[k].length))delete d[k];
     if(d.oauth){for(const k of Object.keys(d.oauth))if(d.oauth[k]===''||d.oauth[k]===false||(typeof d.oauth[k]==='object'&&!Object.keys(d.oauth[k]).length))delete d.oauth[k]}
     return d;

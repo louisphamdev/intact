@@ -90,11 +90,11 @@ func auditCheckLive(t *testing.T, name, sse, reason string, wantCall bool) {
 
 func TestContentFilterToolArgsNonstream(t *testing.T) {
 	cases := []struct {
-		name     string
-		finish   string
-		args     string
-		call     bool
-		reason   string
+		name    string
+		finish  string
+		args    string
+		call    bool
+		reason  string
 		wantCall bool
 	}{
 		{"content_filter/cut", "content_filter", `{"a":`, true, "content_filter", false},
@@ -116,11 +116,11 @@ func TestContentFilterToolArgsNonstream(t *testing.T) {
 
 func TestContentFilterToolArgsLive(t *testing.T) {
 	cases := []struct {
-		name     string
-		finish   string
-		args     string
-		call     bool
-		reason   string
+		name    string
+		finish  string
+		args    string
+		call    bool
+		reason  string
 		wantCall bool
 	}{
 		{"content_filter/cut", "content_filter", `{"a":`, true, "content_filter", false},
@@ -137,10 +137,10 @@ func TestContentFilterToolArgsLive(t *testing.T) {
 
 func TestContentFilterToolArgsBuffered(t *testing.T) {
 	cases := []struct {
-		name     string
-		finish   string
-		args     string
-		reason   string
+		name    string
+		finish  string
+		args    string
+		reason  string
 		wantCall bool
 	}{
 		{"content_filter/cut", "content_filter", `{"a":`, "content_filter", false},

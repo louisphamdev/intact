@@ -875,7 +875,7 @@ func (a *api) failover(w http.ResponseWriter, r *http.Request, body []byte, targ
 					path = wantPath
 				}
 				// Codex answers only as a stream (9router#4733): ask for one, fold it for the caller.
-				if client == translate.Responses && alwaysStreams(want) && !stream {
+				if (p.StreamOnly || client == translate.Responses && alwaysStreams(want)) && !stream {
 					if streamed := withStream(send, true); streamed != nil {
 						send, collect = streamed, true
 					}
@@ -944,6 +944,12 @@ func (a *api) failover(w http.ResponseWriter, r *http.Request, body []byte, targ
 				}
 			}
 			path, send, to, via = wantPath, tb, client, want
+			// relayVia folds the stream for a caller that asked for one body.
+			if p.StreamOnly && !stream {
+				if streamed := withStream(tb, true); streamed != nil {
+					send = streamed
+				}
+			}
 			return nil
 		}
 		if err := prepare(); err != nil {
@@ -1140,7 +1146,14 @@ func (a *api) failover(w http.ResponseWriter, r *http.Request, body []byte, targ
 		case collect && resp.StatusCode < 400:
 			rec := &recorder{header: http.Header{}}
 			a.relayObserved(rec, resp, conn.ID, conn.Provider, path, served, cap)
-			if b, reason := translate.CollectResponsesStream(&rec.body); reason != "" {
+			var b []byte
+			var reason string
+			if client == translate.Responses {
+				b, reason = translate.CollectResponsesStream(&rec.body)
+			} else if b = translate.CollectOpenAIStream(&rec.body); isErrorBody(b) {
+				reason = "the provider streamed an error: " + firstLine(string(b))
+			}
+			if reason != "" {
 				writeError(out, http.StatusBadGateway, reason)
 			} else {
 				out.Header().Set("Content-Type", "application/json")

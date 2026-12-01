@@ -66,6 +66,8 @@ type Provider struct {
 	// ReplayReasoning: a translated chat request carries the caller's thinking as reasoning_content
 	// on its tool-call turns. Only a declared provider opts in (see Def); no built-in one does.
 	ReplayReasoning bool
+	// StreamOnly: every call goes out as a stream (see Def).
+	StreamOnly bool
 	// Watch turns on structure drift monitoring. It is set on the providers
 	// reached as a real tool (OAuth, impersonated clients), whose formats move
 	// with each tool release; a documented API does not need it.
@@ -267,8 +269,8 @@ const (
 // OAuth client is the one intact signs in with, so the pair stays consistent.
 // cl= is the changelist the release binary embeds; it changes with the version.
 const (
-	AntigravityVersion   = "1.5.14"
-	AntigravityUserAgent = "antigravity/cli/" + AntigravityVersion + " (aidev_client; os_type=windows; arch=amd64; cl=1026970498; auth_method=consumer)"
+	AntigravityVersion   = "1.5.21"
+	AntigravityUserAgent = "antigravity/cli/" + AntigravityVersion + " (aidev_client; os_type=windows; arch=amd64; cl=1033148117; auth_method=consumer)"
 )
 
 // CodexCLIVersion is the Codex CLI version intact presents; the backend hides

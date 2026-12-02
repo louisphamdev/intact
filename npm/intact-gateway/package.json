@@ -1,6 +1,6 @@
 {
   "name": "intact-gateway",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "description": "intact: a credential proxy for LLM providers, one base URL for every account",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/louisphamdev/intact.git" },

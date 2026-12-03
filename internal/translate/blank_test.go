@@ -5,6 +5,37 @@ import (
 	"testing"
 )
 
+func TestWithoutNamelessToolUseDropsTheCallAndItsResult(t *testing.T) {
+	in := []byte(`{"model":"m","messages":[` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}},{"type":"tool_use","id":"t2","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"x"},{"type":"tool_result","tool_use_id":"t1","content":"y"}]},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t3","input":{}}]}]}`)
+	var got map[string]any
+	if err := json.Unmarshal(WithoutNamelessToolUse(in), &got); err != nil {
+		t.Fatal(err)
+	}
+	msgs := got["messages"].([]any)
+	a := msgs[0].(map[string]any)["content"].([]any)
+	if len(a) != 1 || a[0].(map[string]any)["name"] != "Bash" {
+		t.Fatalf("assistant blocks = %v", a)
+	}
+	u := msgs[1].(map[string]any)["content"].([]any)
+	if len(u) != 1 || u[0].(map[string]any)["tool_use_id"] != "t1" {
+		t.Fatalf("tool_result blocks = %v", u)
+	}
+	last := msgs[2].(map[string]any)["content"].([]any)
+	if len(last) != 1 || last[0].(map[string]any)["type"] != "text" {
+		t.Fatalf("emptied assistant turn = %v, want the stand-in", last)
+	}
+}
+
+func TestWithoutNamelessToolUseKeepsCleanBodyBytes(t *testing.T) {
+	in := []byte(`{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}]}`)
+	if out := WithoutNamelessToolUse(in); string(out) != string(in) {
+		t.Fatalf("clean body changed: %s", out)
+	}
+}
+
 func TestWithoutBlankTextDropsBlankSystemAndMessageBlocks(t *testing.T) {
 	in := []byte(`{"model":"m","system":[{"type":"text","text":"keep"},{"type":"text","text":""},{"type":"text","text":"  \n"}],` +
 		`"messages":[{"role":"user","content":[{"type":"text","text":" "},{"type":"text","text":"hi"}]},` +

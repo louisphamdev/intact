@@ -1189,6 +1189,7 @@ func filterFor(a *api, r *http.Request, p provider.Provider, prov, path string, 
 	if path == "messages" || path == "v1/messages" {
 		body = translate.WithoutBlankText(body)
 		body = translate.WithoutUnsignedThinking(body)
+		body = translate.WithoutNamelessToolUse(body)
 	}
 	return body
 }

@@ -96,6 +96,78 @@ func isBlankContent(c any) bool {
 	return false
 }
 
+// WithoutNamelessToolUse drops tool_use blocks with no name and the tool_result
+// blocks that answer them. Anthropic answers a nameless tool_use with a 400
+// ("tool_use.name: Field required") and a tool_result without its call with
+// another 400; Claude Code can send both when a turn is cut short. A body with
+// none goes out unchanged, byte for byte.
+func WithoutNamelessToolUse(body []byte) []byte {
+	if !bytes.Contains(body, []byte(`"tool_use"`)) {
+		return body
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var m obj
+	if dec.Decode(&m) != nil {
+		return body
+	}
+	changed := false
+	orphans := map[string]bool{}
+	msgs := list(m["messages"])
+	for _, raw := range msgs {
+		msg := asObj(raw)
+		blocks, ok := msg["content"].([]any)
+		if !ok {
+			continue
+		}
+		for _, b := range blocks {
+			if bm := asObj(b); str(bm["type"]) == "tool_use" && strings.TrimSpace(str(bm["name"])) == "" {
+				if id := str(bm["id"]); id != "" {
+					orphans[id] = true
+				}
+			}
+		}
+	}
+	for _, raw := range msgs {
+		msg := asObj(raw)
+		blocks, ok := msg["content"].([]any)
+		if !ok {
+			continue
+		}
+		kept := blocks[:0:0]
+		for _, b := range blocks {
+			bm := asObj(b)
+			switch str(bm["type"]) {
+			case "tool_use":
+				if strings.TrimSpace(str(bm["name"])) == "" {
+					changed = true
+					continue
+				}
+			case "tool_result":
+				if orphans[str(bm["tool_use_id"])] {
+					changed = true
+					continue
+				}
+			}
+			kept = append(kept, b)
+		}
+		if changed && len(kept) != len(blocks) {
+			if len(kept) == 0 && str(msg["role"]) == "assistant" {
+				kept = []any{obj{"type": "text", "text": blankStandIn}}
+			}
+			msg["content"] = kept
+		}
+	}
+	if !changed {
+		return body
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 // WithoutDuplicateReasoning drops `reasoning` from a chat message that also
 // carries `reasoning_content`: serde-based upstreams read both as one field
 // and refuse the pair. A body with no such message goes out unchanged.

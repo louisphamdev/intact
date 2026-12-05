@@ -144,10 +144,16 @@ func (s *Store) SetProvider(id, prov string) error {
 // calls do not lose each other's keys through a read-modify-write race.
 func (s *Store) SetMeta(id string, kv map[string]string) error {
 	patch, _ := json.Marshal(kv)
-	res, err := s.DB.Exec(
-		`UPDATE connections
+	// One statement merges inside the database, so concurrent callers cannot drop each other's keys.
+	q := `UPDATE connections
 		 SET meta = json_patch(CASE WHEN meta IS NULL OR meta = '' THEN '{}' ELSE meta END, ?)
-		 WHERE id = ?`, string(patch), id)
+		 WHERE id = ?`
+	if s.pg {
+		q = `UPDATE connections
+		 SET meta = ((CASE WHEN meta IS NULL OR meta = '' THEN '{}' ELSE meta END)::jsonb || ?::jsonb)::text
+		 WHERE id = ?`
+	}
+	res, err := s.DB.Exec(q, string(patch), id)
 	if err != nil {
 		return fmt.Errorf("set meta: %w", err)
 	}

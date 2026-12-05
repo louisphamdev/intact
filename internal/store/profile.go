@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -54,7 +53,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 // migrateProfiles adds the columns a running install's table is missing; a
 // fresh database gets them from the schema.
 func (s *Store) migrateProfiles() error {
-	rows, err := s.DB.Query(`PRAGMA table_info(profiles)`)
+	rows, err := s.DB.Query(s.tableInfo("profiles"))
 	if err != nil {
 		return err
 	}
@@ -122,7 +121,7 @@ func (s *Store) CreateProfile(providerID, name string, members, models []string)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		id, providerID, name, string(raw), mraw, now, now)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if isUniqueViolation(err) {
 			return Profile{}, ErrProfileExists
 		}
 		return Profile{}, fmt.Errorf("insert profile: %w", err)
@@ -199,7 +198,7 @@ func (s *Store) UpdateProfile(id string, ch ProfileUpdate) (Profile, error) {
 	res, err := s.DB.Exec(`UPDATE profiles SET name = ?, members = ?, models = ?, updated_at = ? WHERE id = ?`,
 		p.Name, string(raw), mraw, p.UpdatedAt, id)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if isUniqueViolation(err) {
 			return Profile{}, ErrProfileExists
 		}
 		return Profile{}, fmt.Errorf("update profile: %w", err)

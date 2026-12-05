@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -904,7 +903,7 @@ func (s *Store) PruneContracts(now time.Time, currentReducerVersion int) error {
 
 // MigrateContract ensures schema migrations for contract tables.
 func (s *Store) MigrateContract() error {
-	rows, err := s.DB.Query(`PRAGMA table_info(contract_findings)`)
+	rows, err := s.DB.Query(s.tableInfo("contract_findings"))
 	if err != nil {
 		return err
 	}
@@ -931,7 +930,7 @@ func (s *Store) MigrateContract() error {
 	for _, col := range []string{"review_cause TEXT NOT NULL DEFAULT ''", "review_conf REAL NOT NULL DEFAULT 0",
 		"review_by TEXT NOT NULL DEFAULT ''", "review_note TEXT NOT NULL DEFAULT ''",
 		"review_resolved INTEGER NOT NULL DEFAULT 0", "reviewed_at INTEGER NOT NULL DEFAULT 0"} {
-		if _, err := s.DB.Exec("ALTER TABLE contract_findings ADD COLUMN " + col); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		if _, err := s.DB.Exec("ALTER TABLE contract_findings ADD COLUMN " + col); err != nil && !isDuplicateColumn(err) {
 			return fmt.Errorf("migrate contract_findings: %w", err)
 		}
 	}
@@ -1078,7 +1077,7 @@ func (s *Store) GetLastFindingHistory(findingID string) (ContractFindingHistory,
 func (s *Store) IncrementContractCounter(name string, delta int64) error {
 	now := time.Now().UnixMilli()
 	_, err := s.DB.Exec(`INSERT INTO contract_counters (name, count, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(name) DO UPDATE SET count = count + excluded.count, updated_at = excluded.updated_at`,
+		ON CONFLICT(name) DO UPDATE SET count = contract_counters.count + excluded.count, updated_at = excluded.updated_at`,
 		name, delta, now,
 	)
 	return err

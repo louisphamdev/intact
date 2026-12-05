@@ -35,7 +35,7 @@ var oauthColumns = []string{
 // it runs safely on a database created before these columns existed.
 func (s *Store) migrateOAuth() error {
 	have := map[string]bool{}
-	rows, err := s.DB.Query(`PRAGMA table_info(connections)`)
+	rows, err := s.DB.Query(s.tableInfo("connections"))
 	if err != nil {
 		return fmt.Errorf("read table info: %w", err)
 	}

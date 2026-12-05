@@ -2,7 +2,6 @@ package store
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -40,8 +39,7 @@ CREATE TABLE IF NOT EXISTS provider_models (
 
 // migrateModels adds the columns newer than the table.
 func (s *Store) migrateModels() error {
-	if _, err := s.DB.Exec(`ALTER TABLE provider_models ADD COLUMN test_conn TEXT NOT NULL DEFAULT ''`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column") {
+	if _, err := s.DB.Exec(`ALTER TABLE provider_models ADD COLUMN test_conn TEXT NOT NULL DEFAULT ''`); err != nil && !isDuplicateColumn(err) {
 		return fmt.Errorf("add column test_conn: %w", err)
 	}
 	return nil
@@ -148,10 +146,10 @@ func (s *Store) InactiveModels(provider string) map[string]bool {
 // CopyModels gives provider to the model rows of from, switches and test results included.
 // A row to already holds is kept.
 func (s *Store) CopyModels(from, to string) error {
-	_, err := s.DB.Exec(`INSERT OR IGNORE INTO provider_models
+	_, err := s.DB.Exec(`INSERT INTO provider_models
 		(provider, model, active, stale, first_seen, last_seen, test_at, test_ok, test_ms, test_msg, test_conn)
-		SELECT ?, model, active, stale, first_seen, last_seen, test_at, test_ok, test_ms, test_msg, ''
-		FROM provider_models WHERE provider = ?`, to, from)
+		SELECT CAST(? AS TEXT), model, active, stale, first_seen, last_seen, test_at, test_ok, test_ms, test_msg, ''
+		FROM provider_models WHERE provider = ? ON CONFLICT DO NOTHING`, to, from)
 	if err != nil {
 		return fmt.Errorf("copy models: %w", err)
 	}

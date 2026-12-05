@@ -1,4 +1,4 @@
-// Package store keeps provider credentials in a local SQLite database.
+// Package store keeps provider credentials in a SQLite database, or in PostgreSQL when Open gets a postgres:// DSN.
 package store
 
 import (
@@ -13,6 +13,7 @@ import (
 // Store owns the database handle.
 type Store struct {
 	DB *sql.DB
+	pg bool // PostgreSQL through the rewriting connector (pgdriver.go); false = SQLite
 }
 
 const schema = `
@@ -41,7 +42,9 @@ CREATE TABLE IF NOT EXISTS usage_daily (
 // WAL keeps a reader from blocking the writer, which matters because the
 // dashboard reads while requests are being served.
 func Open(path string) (*Store, error) {
-	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+	path = testRedirect(path)
+	pg := IsPostgresDSN(path)
+	if !pg && path != ":memory:" && !strings.HasPrefix(path, "file:") {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
 			return nil, fmt.Errorf("open database file: %w", err)
@@ -51,10 +54,17 @@ func Open(path string) (*Store, error) {
 			return nil, fmt.Errorf("chmod database file: %w", err)
 		}
 	}
-	db, err := sql.Open("sqlite", path+"?_journal=WAL&_timeout=5000&_sync=NORMAL")
+	var db *sql.DB
+	var err error
+	if pg {
+		db, err = openPostgres(path)
+	} else {
+		db, err = sql.Open("sqlite", path+"?_journal=WAL&_timeout=5000&_sync=NORMAL")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
+	st := &Store{DB: db, pg: pg}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
@@ -63,7 +73,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply models schema: %w", err)
 	}
-	if err := (&Store{DB: db}).migrateModels(); err != nil {
+	if err := st.migrateModels(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -71,7 +81,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply errors schema: %w", err)
 	}
-	if err := (&Store{DB: db}).migrateErrors(); err != nil {
+	if err := st.migrateErrors(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -79,7 +89,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply error verdicts schema: %w", err)
 	}
-	if err := (&Store{DB: db}).migrateVerdicts(); err != nil {
+	if err := st.migrateVerdicts(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -99,7 +109,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply drift schema: %w", err)
 	}
-	if err := (&Store{DB: db}).migrateDrift(); err != nil {
+	if err := st.migrateDrift(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -119,11 +129,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply profiles schema: %w", err)
 	}
-	if err := (&Store{DB: db}).migrateProfiles(); err != nil {
+	if err := st.migrateProfiles(); err != nil {
 		db.Close()
 		return nil, err
 	}
-	st := &Store{DB: db}
 	if err := st.migrateAPIKeys(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate api keys: %w", err)
@@ -144,7 +153,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("seed filters: %w", err)
 	}
-	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+	if !pg && path != ":memory:" && !strings.HasPrefix(path, "file:") {
 		for _, p := range []string{path + "-wal", path + "-shm"} {
 			if _, err := os.Stat(p); err == nil {
 				if err := os.Chmod(p, 0o600); err != nil {
@@ -159,3 +168,14 @@ func Open(path string) (*Store, error) {
 
 // Close releases the database handle.
 func (s *Store) Close() error { return s.DB.Close() }
+
+// tableInfo returns a query with the columns of SQLite's PRAGMA table_info
+// (cid, name, type, notnull, dflt_value, pk) for either engine; table is a constant from this package.
+func (s *Store) tableInfo(table string) string {
+	if !s.pg {
+		return "PRAGMA table_info(" + table + ")"
+	}
+	return "SELECT ordinal_position, column_name, data_type, CASE WHEN is_nullable = 'NO' THEN 1 ELSE 0 END, " +
+		"column_default, 0 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '" +
+		table + "' ORDER BY ordinal_position"
+}

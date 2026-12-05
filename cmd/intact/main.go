@@ -44,6 +44,12 @@ func runContractReset(args []string) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate-db" {
+		if err := runMigrateDB(os.Args[2:]); err != nil {
+			log.Fatalf("migrate-db: %v", err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "contract-reset" {
 		if err := runContractReset(os.Args[2:]); err != nil {
 			log.Fatalf("contract-reset: %v", err)
@@ -52,7 +58,7 @@ func main() {
 	}
 
 	addr := flag.String("addr", "127.0.0.1:20130", "listen address")
-	dbPath := flag.String("db", "intact.db", "path to the database file")
+	dbPath := flag.String("db", "intact.db", "SQLite database file, or a postgres:// DSN (password from PGPASSWORD)")
 	enroll := flag.Bool("enroll", false, "print a new TOTP secret and otpauth URI, then exit")
 	showTOTP := flag.Bool("show-totp", false, "print this install's TOTP secret and how to add it to an authenticator app, then exit")
 	insecure := flag.Bool("insecure-no-auth", false, "start with no sign-in gate; every caller reaches every stored credential")

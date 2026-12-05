@@ -63,8 +63,7 @@ CREATE TABLE IF NOT EXISTS upstream_error_bodies (
 // migrateErrors adds the columns a database written by an older version has
 // not got. A second run is a no-op.
 func (s *Store) migrateErrors() error {
-	if _, err := s.DB.Exec(`ALTER TABLE upstream_errors ADD COLUMN client_key_id TEXT NOT NULL DEFAULT ''`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column") {
+	if _, err := s.DB.Exec(`ALTER TABLE upstream_errors ADD COLUMN client_key_id TEXT NOT NULL DEFAULT ''`); err != nil && !isDuplicateColumn(err) {
 		return fmt.Errorf("add column client_key_id: %w", err)
 	}
 	return nil
@@ -75,14 +74,17 @@ func (s *Store) AddUpstreamError(e UpstreamError) (int64, error) {
 	if e.At == "" {
 		e.At = time.Now().UTC().Format(time.RFC3339)
 	}
-	res, err := s.DB.Exec(`INSERT INTO upstream_errors (at, provider, connection, model, client, client_key_id, endpoint, status,
-		latency_ms, class, signature, message, quota_left, headers, resp_body, req_body) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	// RETURNING, not LastInsertId: PostgreSQL has no last insert id.
+	var id int64
+	err := s.DB.QueryRow(`INSERT INTO upstream_errors (at, provider, connection, model, client, client_key_id, endpoint, status,
+		latency_ms, class, signature, message, quota_left, headers, resp_body, req_body) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		RETURNING id`,
 		e.At, e.Provider, e.Connection, e.Model, e.Client, e.ClientKeyID, e.Endpoint, e.Status, e.LatencyMs, e.Class, e.Signature,
-		e.Message, e.QuotaLeft, e.Headers, e.RespBody, e.ReqBody)
+		e.Message, e.QuotaLeft, e.Headers, e.RespBody, e.ReqBody).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("add upstream error: %w", err)
 	}
-	return res.LastInsertId()
+	return id, nil
 }
 
 // SetErrorQuota records the quota read after an error, and its class.
@@ -242,8 +244,7 @@ CREATE INDEX IF NOT EXISTS error_verdicts_group ON error_verdicts (provider, sig
 
 // migrateVerdicts adds the columns an older database has not got.
 func (s *Store) migrateVerdicts() error {
-	if _, err := s.DB.Exec(`ALTER TABLE error_verdicts ADD COLUMN replayed INTEGER NOT NULL DEFAULT 0`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column") {
+	if _, err := s.DB.Exec(`ALTER TABLE error_verdicts ADD COLUMN replayed INTEGER NOT NULL DEFAULT 0`); err != nil && !isDuplicateColumn(err) {
 		return fmt.Errorf("add column replayed: %w", err)
 	}
 	return nil
@@ -254,13 +255,13 @@ func (s *Store) AddErrorVerdict(v ErrorVerdict) (ErrorVerdict, error) {
 	if v.At == "" {
 		v.At = time.Now().UTC().Format(time.RFC3339)
 	}
-	res, err := s.DB.Exec(`INSERT INTO error_verdicts (at, provider, signature, action, applied, verified, detail, cause, reason,
-		note, by_model, errors, last_error, replayed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, v.At, v.Provider, v.Signature, v.Action, v.Applied,
-		v.Verified, v.Detail, v.Cause, v.Reason, v.Note, v.By, v.Errors, v.LastError, v.Replayed)
+	err := s.DB.QueryRow(`INSERT INTO error_verdicts (at, provider, signature, action, applied, verified, detail, cause, reason,
+		note, by_model, errors, last_error, replayed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, v.At, v.Provider,
+		v.Signature, v.Action, v.Applied, v.Verified, v.Detail, v.Cause, v.Reason, v.Note, v.By, v.Errors, v.LastError,
+		v.Replayed).Scan(&v.ID)
 	if err != nil {
 		return v, err
 	}
-	v.ID, _ = res.LastInsertId()
 	return v, nil
 }
 

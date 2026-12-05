@@ -82,7 +82,7 @@ func mask(k string) string {
 }
 
 func (s *Store) migrateAPIKeys() error {
-	rows, err := s.DB.Query(`PRAGMA table_info(api_keys)`)
+	rows, err := s.DB.Query(s.tableInfo("api_keys"))
 	if err != nil {
 		return err
 	}
@@ -332,10 +332,10 @@ func (s *Store) AddKeyUsage(day, keyID, model string, inputTokens, outputTokens,
 		`INSERT INTO usage_key_daily (day, key_id, model, input_tokens, output_tokens, cached_tokens, requests)
 		 VALUES (?, ?, ?, ?, ?, ?, 1)
 		 ON CONFLICT(day, key_id, model) DO UPDATE SET
-		   input_tokens  = input_tokens  + excluded.input_tokens,
-		   output_tokens = output_tokens + excluded.output_tokens,
-		   cached_tokens = cached_tokens + excluded.cached_tokens,
-		   requests      = requests + 1`,
+		   input_tokens  = usage_key_daily.input_tokens  + excluded.input_tokens,
+		   output_tokens = usage_key_daily.output_tokens + excluded.output_tokens,
+		   cached_tokens = usage_key_daily.cached_tokens + excluded.cached_tokens,
+		   requests      = usage_key_daily.requests + 1`,
 		day, keyID, model, inputTokens, outputTokens, cachedTokens); err != nil {
 		return fmt.Errorf("add key usage: %w", err)
 	}

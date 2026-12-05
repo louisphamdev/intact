@@ -2,7 +2,6 @@ package store
 
 import (
 	"fmt"
-	"strings"
 )
 
 // UsageRow is one day's token total for an account and model. It is the only
@@ -27,10 +26,10 @@ func (s *Store) AddUsage(day, connID, model string, inputTokens, outputTokens, c
 		`INSERT INTO usage_daily (day, connection_id, model, input_tokens, output_tokens, cached_tokens, requests)
 		 VALUES (?, ?, ?, ?, ?, ?, 1)
 		 ON CONFLICT(day, connection_id, model) DO UPDATE SET
-		   input_tokens  = input_tokens  + excluded.input_tokens,
-		   output_tokens = output_tokens + excluded.output_tokens,
-		   cached_tokens = cached_tokens + excluded.cached_tokens,
-		   requests      = requests      + 1`,
+		   input_tokens  = usage_daily.input_tokens  + excluded.input_tokens,
+		   output_tokens = usage_daily.output_tokens + excluded.output_tokens,
+		   cached_tokens = usage_daily.cached_tokens + excluded.cached_tokens,
+		   requests      = usage_daily.requests      + 1`,
 		day, connID, model, inputTokens, outputTokens, cachedTokens)
 	if err != nil {
 		return fmt.Errorf("add usage: %w", err)
@@ -63,8 +62,7 @@ func (s *Store) Usage() ([]UsageRow, error) {
 // migrateUsageCached adds the cached_tokens column to a database made before it.
 func (s *Store) migrateUsageCached() error {
 	for _, table := range []string{"usage_daily", "usage_key_daily"} {
-		if _, err := s.DB.Exec("ALTER TABLE " + table + " ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0"); err != nil &&
-			!strings.Contains(err.Error(), "duplicate column") {
+		if _, err := s.DB.Exec("ALTER TABLE " + table + " ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0"); err != nil && !isDuplicateColumn(err) {
 			return fmt.Errorf("add column cached_tokens to %s: %w", table, err)
 		}
 	}

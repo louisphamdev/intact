@@ -2,7 +2,6 @@ package store
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -70,7 +69,7 @@ func (s *Store) migrateDrift() error {
 	for _, col := range []string{"client TEXT NOT NULL DEFAULT ''", "client_key_id TEXT NOT NULL DEFAULT ''", "verdict TEXT NOT NULL DEFAULT ''",
 		"verdict_conf REAL NOT NULL DEFAULT 0", "verdict_at TEXT NOT NULL DEFAULT ''", "auto_acked INTEGER NOT NULL DEFAULT 0",
 		"verdict_by TEXT NOT NULL DEFAULT ''", "verdict_note TEXT NOT NULL DEFAULT ''", "resolved INTEGER NOT NULL DEFAULT 0"} {
-		if _, err := s.DB.Exec("ALTER TABLE shape_changes ADD COLUMN " + col); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		if _, err := s.DB.Exec("ALTER TABLE shape_changes ADD COLUMN " + col); err != nil && !isDuplicateColumn(err) {
 			return fmt.Errorf("migrate shape_changes: %w", err)
 		}
 	}
@@ -82,7 +81,7 @@ func (s *Store) migrateDrift() error {
 // paths are marked. A later start finds the column and does nothing.
 func (s *Store) migrateShapeFields() error {
 	if _, err := s.DB.Exec("ALTER TABLE shape_fields ADD COLUMN legacy INTEGER NOT NULL DEFAULT 0"); err != nil {
-		if strings.Contains(err.Error(), "duplicate column") {
+		if isDuplicateColumn(err) {
 			return nil
 		}
 		return fmt.Errorf("migrate shape_fields: %w", err)

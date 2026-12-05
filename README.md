@@ -215,7 +215,7 @@ internal/translate    OpenAI ⇄ Anthropic, Responses and Gemini request/answer/
 internal/provider     the provider registry (base URL, auth, identity headers, list endpoint)
 internal/filter       the blacklist engine
 internal/drift        structure learning and change detection
-internal/store        SQLite (pure Go): connections, models, filters, keys, drift, usage, settings
+internal/store        SQLite (pure Go) or PostgreSQL: connections, models, filters, keys, drift, usage, settings
 internal/oauth        the refresh-token grant
 internal/upstream     the outbound HTTP client
 internal/web          the dashboard (index.html) and icons, embedded in the binary

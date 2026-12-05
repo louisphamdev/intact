@@ -3,7 +3,8 @@
 ## Build
 
 intact is one static Go binary. The dashboard is embedded in it, and the store is
-SQLite through a pure-Go driver, so no C toolchain is needed.
+SQLite through a pure-Go driver, so no C toolchain is needed. The store can also
+be PostgreSQL (see [PostgreSQL](#postgresql)).
 
 ```bash
 CGO_ENABLED=0 go build -o intact ./cmd/intact
@@ -17,7 +18,7 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o intact-linux 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-addr` | `127.0.0.1:20130` | Listen address. |
-| `-db` | `intact.db` | SQLite file. It is created with its tables on first start and migrated on later starts. |
+| `-db` | `intact.db` | SQLite file, or a `postgres://user@host:5432/db` DSN. The tables are created on first start and migrated on later starts. For PostgreSQL, put the password in `PGPASSWORD`, not in the DSN: the DSN shows in `ps`. |
 | `-show-totp` | | Print the TOTP secret of this install and the steps to add it to an authenticator app, then exit. |
 | `-enroll` | | Print a new TOTP secret and its `otpauth://` URI for `INTACT_TOTP_SECRET`, then exit. |
 | `-insecure-no-auth` | | Start with no sign-in gate. Every caller then reaches every stored credential. |
@@ -149,6 +150,42 @@ ingress:
    restart: `systemctl restart intact`.
 
 Schema changes are applied at start and are additive.
+
+### PostgreSQL
+
+Use PostgreSQL when intact runs on one host and its data must stay on another,
+or when you want `pg_dump` backups. intact uses the same schema and the same
+queries on both stores.
+
+1. Create a role and a database that the role owns:
+
+   ```bash
+   sudo -u postgres createuser -P intact
+   sudo -u postgres createdb -O intact intact
+   ```
+
+2. Add `PGPASSWORD=<password>` to `intact.env`, and start intact with the DSN:
+
+   ```ini
+   ExecStart=/opt/intact/intact -db postgres://intact@127.0.0.1:5432/intact?sslmode=disable -addr 127.0.0.1:20142
+   ```
+
+   Use `sslmode=disable` only on loopback or inside a private tunnel.
+
+3. To move an existing SQLite install, stop intact, copy its database with the
+   SQLite backup API (see [Upgrading](#upgrading)), and run `migrate-db` on the
+   copy. It copies every table in one transaction and checks each row count:
+
+   ```bash
+   PGPASSWORD=<password> intact migrate-db -from /opt/intact/backup/intact-copy.db \
+     -to postgres://intact@127.0.0.1:5432/intact?sslmode=disable
+   ```
+
+   `migrate-db` refuses a target that already holds connections, API keys or
+   usage. `-force` replaces that data.
+
+Back up with `pg_dump -Fc intact` and restore with
+`pg_restore --clean --if-exists -d intact <file>`.
 
 ## Background work
 

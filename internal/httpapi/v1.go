@@ -108,14 +108,6 @@ func (a *api) v1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	original := body
-	if cp := r.PathValue("path"); cp == "chat/completions" || cp == "v1/chat/completions" {
-		// Keep the dedupe rule (reasoning dropped when reasoning_content is
-		// present) and additionally strip reasoning_content itself: strict serde
-		// upstreams (Mistral) 422 the whole request when an assistant message
-		// carries it.
-		body = translate.WithoutDuplicateReasoning(body)
-		body = translate.WithoutReasoningContent(body)
-	}
 	if clientShape(r.PathValue("path")) == translate.Responses {
 		body, err = translate.ExpandGatewayCompactions(body, true)
 		if err != nil {
@@ -1199,9 +1191,9 @@ func filterFor(a *api, r *http.Request, p provider.Provider, prov, path string, 
 		body = translate.WithoutUnsignedThinking(body)
 		body = translate.WithoutNamelessToolUse(body)
 	}
-	if path == "chat/completions" || path == "v1/chat/completions" {
-		// Strict serde upstreams (Mistral) 422 the whole request when an
-		// assistant message carries reasoning_content; strip it for everyone.
+	if (path == "chat/completions" || path == "v1/chat/completions" || path == "") && prov == "mistral" {
+		// Mistral 422s the whole request (extra_forbidden) when an assistant
+		// message carries reasoning_content; strip it for that provider only.
 		body = translate.WithoutReasoningContent(body)
 	}
 	return body

@@ -172,7 +172,7 @@ func WithoutNamelessToolUse(body []byte) []byte {
 // carries `reasoning_content`: serde-based upstreams read both as one field
 // and refuse the pair. A body with no such message goes out unchanged.
 func WithoutDuplicateReasoning(body []byte) []byte {
-	if !bytes.Contains(body, []byte(`"reasoning_content"`)) || !bytes.Contains(body, []byte(`"reasoning"`)) {
+	if !bytes.Contains(body, []byte(`"reasoning_content"`)) {
 		return body
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))

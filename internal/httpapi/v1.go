@@ -109,9 +109,11 @@ func (a *api) v1(w http.ResponseWriter, r *http.Request) {
 	}
 	original := body
 	if cp := r.PathValue("path"); cp == "chat/completions" || cp == "v1/chat/completions" {
-		// Strict serde upstreams (Mistral) 422 the whole request when an
-		// assistant message carries reasoning_content; strip it at entry so it
-		// never reaches the wire regardless of shape translation.
+		// Keep the dedupe rule (reasoning dropped when reasoning_content is
+		// present) and additionally strip reasoning_content itself: strict serde
+		// upstreams (Mistral) 422 the whole request when an assistant message
+		// carries it.
+		body = translate.WithoutDuplicateReasoning(body)
 		body = translate.WithoutReasoningContent(body)
 	}
 	if clientShape(r.PathValue("path")) == translate.Responses {

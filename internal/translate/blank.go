@@ -201,6 +201,38 @@ func WithoutDuplicateReasoning(body []byte) []byte {
 	return out
 }
 
+// WithoutReasoningContent drops the `reasoning_content` field from chat messages.
+// Strict serde-based upstreams (e.g. Mistral) reject the whole request with 422
+// extra_forbidden when an assistant message carries it. A body with no such field
+// goes out unchanged, byte for byte.
+func WithoutReasoningContent(body []byte) []byte {
+	if !bytes.Contains(body, []byte(`"reasoning_content"`)) {
+		return body
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var m obj
+	if dec.Decode(&m) != nil {
+		return body
+	}
+	changed := false
+	for _, raw := range list(m["messages"]) {
+		msg := asObj(raw)
+		if _, ok := msg["reasoning_content"]; ok {
+			delete(msg, "reasoning_content")
+			changed = true
+		}
+	}
+	if !changed {
+		return body
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 // WithoutUnsignedThinking drops the thinking blocks of an Anthropic Messages body that carry no
 // signature. Anthropic itself refuses them ("Invalid `signature` in `thinking` block"), and intact
 // writes exactly such blocks (signature "") when it answers from a converted route, so a client that

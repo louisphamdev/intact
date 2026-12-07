@@ -1191,6 +1191,11 @@ func filterFor(a *api, r *http.Request, p provider.Provider, prov, path string, 
 		body = translate.WithoutUnsignedThinking(body)
 		body = translate.WithoutNamelessToolUse(body)
 	}
+	if path == "chat/completions" || path == "v1/chat/completions" {
+		// Strict serde upstreams (Mistral) 422 the whole request when an
+		// assistant message carries reasoning_content; strip it for everyone.
+		body = translate.WithoutReasoningContent(body)
+	}
 	return body
 }
 

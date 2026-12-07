@@ -104,3 +104,26 @@ func TestWithoutDuplicateReasoningKeepsOnlyReasoningContent(t *testing.T) {
 		t.Fatal("clean body rewritten")
 	}
 }
+
+func TestWithoutReasoningContentStripsAssistantField(t *testing.T) {
+	in := []byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok","reasoning_content":"secret think"}]}`)
+	out := WithoutReasoningContent(in)
+	var m map[string]any
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatal(err)
+	}
+	a := m["messages"].([]any)[1].(map[string]any)
+	if _, ok := a["reasoning_content"]; ok {
+		t.Fatalf("reasoning_content survived: %v", a)
+	}
+	if a["content"] != "ok" {
+		t.Fatalf("content clobbered: %v", a)
+	}
+}
+
+func TestWithoutReasoningContentKeepsCleanBodyBytes(t *testing.T) {
+	in := []byte(`{"messages":[{"role":"assistant","content":"ok"}]}`)
+	if out := WithoutReasoningContent(in); string(out) != string(in) {
+		t.Fatalf("clean body changed: %s", out)
+	}
+}

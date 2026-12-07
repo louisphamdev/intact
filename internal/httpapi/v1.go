@@ -108,6 +108,12 @@ func (a *api) v1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	original := body
+	if cp := r.PathValue("path"); cp == "chat/completions" || cp == "v1/chat/completions" {
+		// Strict serde upstreams (Mistral) 422 the whole request when an
+		// assistant message carries reasoning_content; strip it at entry so it
+		// never reaches the wire regardless of shape translation.
+		body = translate.WithoutReasoningContent(body)
+	}
 	if clientShape(r.PathValue("path")) == translate.Responses {
 		body, err = translate.ExpandGatewayCompactions(body, true)
 		if err != nil {

@@ -129,7 +129,7 @@ func newServer(s *store.Store, baseOverride map[string]string, authCfg *auth.Con
 	mux.HandleFunc("GET /openapi.json", serveOpenAPI)
 	mux.HandleFunc("GET /v1/models", v1API(a.requireProxyToken(a.models)))
 	mux.HandleFunc("GET /v1/models/{model...}", v1API(a.requireProxyToken(a.model)))
-	mux.HandleFunc("/v1/{path...}", v1API(a.requireProxyToken(a.v1)))
+	mux.HandleFunc("/v1/{path...}", v1API(a.requireProxyToken(timeHeaders(a.v1))))
 	// Management API for machines: the same token as /v1.
 	mux.HandleFunc("GET /api/providers", a.requireToken(a.apiProviders))
 	mux.HandleFunc("GET /api/accounts", a.requireToken(a.accounts))

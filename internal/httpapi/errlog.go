@@ -156,10 +156,17 @@ func (a *api) sendLogged(r *http.Request, p provider.Provider, conn store.Connec
 		e.Status, e.Class, e.Message = resp.StatusCode, classOf(resp.StatusCode), errMessage(b)
 		e.Headers, e.RespBody = errHeaders(resp.Header), clip(b, errRespLimit)
 	default:
+		if ms >= slowHeaders.Milliseconds() {
+			log.Printf("v1 upstream: client=%s headers after %dms from %s/%s conn=%s model=%s",
+				e.Client, ms, conn.Provider, path, conn.ID, model)
+		}
 		return resp, err
 	}
 	if r.Context().Err() != nil && e.Status == 0 {
-		return resp, err // the client went away; not the provider's error
+		// The client went away; not the provider's error, but say how long it waited.
+		log.Printf("v1 upstream: client=%s gave up after %dms waiting on %s/%s conn=%s model=%s: %v",
+			e.Client, ms, conn.Provider, path, conn.ID, model, err)
+		return resp, err
 	}
 	e.Signature = errSignature(e.Status, e.Message)
 	id, aerr := a.store.AddUpstreamError(e)

@@ -195,7 +195,9 @@ func compactConversation(body []byte, p compactPolicy, reason string) ([]byte, c
 	if tail < 0 || tail >= len(parsed) {
 		return nil, compactStat{}, false
 	}
-	for tail < len(parsed) && parsed[tail].hasResult {
+	// Nor on a system message: the result it followed is cut, and Anthropic takes a
+	// system message only after a user message.
+	for tail < len(parsed) && (parsed[tail].hasResult || parsed[tail].role == "system") {
 		tail++
 	}
 	if tail <= head+1 || tail > len(parsed) {
@@ -217,6 +219,13 @@ func compactConversation(body []byte, p compactPolicy, reason string) ([]byte, c
 	}
 	for i := head + 1; i < tail; i++ {
 		it := &parsed[i]
+		// A system message between turns is a client reminder, not history, and
+		// kept behind an assistant whose tool call went it is a request Anthropic
+		// refuses (role 'system' must follow a 'user' message).
+		if it.role == "system" {
+			st.droppedMiddle++
+			continue
+		}
 		limit := p.AssistantBytes
 		if it.role == "user" {
 			limit = p.UserBytes

@@ -443,3 +443,30 @@ func TestRateLimitIsTheStatusThatCompacts(t *testing.T) {
 		}
 	}
 }
+
+// Claude Code puts system messages between turns. Anthropic accepts one only after a
+// user message, so compaction must not leave one behind an assistant whose tool
+// calls it cut: that answer is a 400 (role 'system' must follow a 'user' message).
+func TestCompactLeavesNoSystemMessageAfterAnAssistant(t *testing.T) {
+	var msgs []map[string]any
+	for i, m := range longMessages(10, 3000) {
+		msgs = append(msgs, m)
+		if i > 0 && m["role"] == "user" {
+			msgs = append(msgs, map[string]any{"role": "system", "content": fmt.Sprintf("output style reminder %d", i)})
+		}
+	}
+	for keep := 2; keep <= 12; keep++ {
+		p := compactPolicy{}.withDefaults()
+		p.KeepRecent = keep
+		out, _, ok := compactConversation(bodyWith(t, msgs), p, "claude answered 429 for it")
+		if !ok {
+			continue
+		}
+		got := decodeMessages(t, out)
+		for i := 1; i < len(got); i++ {
+			if got[i]["role"] == "system" && got[i-1]["role"] != "user" {
+				t.Fatalf("keepRecent=%d: messages.%d is system after %v", keep, i, got[i-1]["role"])
+			}
+		}
+	}
+}

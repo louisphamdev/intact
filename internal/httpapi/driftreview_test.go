@@ -238,9 +238,10 @@ func TestDriftResolverSettlesEverything(t *testing.T) {
 	add("request", "anti_cheat", "added")
 	add("request", "tools", "added")
 	add("request", "stream", "added")
-	// answers refused since: the evidence a blacklist needs
+	// a refusal since that names the field: the evidence a blacklist needs
 	s.AddUpstreamError(store.UpstreamError{Provider: "codex", Status: 400, Class: ClassRejected, QuotaLeft: -1,
-		At: time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339)})
+		Message: "anti_cheat: Extra inputs are not permitted",
+		At:      time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339)})
 	n, err := a.reviewPending(context.Background())
 	if err != nil || n != 5 {
 		t.Fatalf("judged %d, %v", n, err)
@@ -373,6 +374,8 @@ func TestAutoBlacklistTakesNestedFieldsAndRefusesEssentialOnes(t *testing.T) {
 	defer s.Close()
 	a, _ := newServer(s, nil, nil)
 	facts := map[string]any{"failed_answers_since": 1}
+	s.AddUpstreamError(store.UpstreamError{Provider: "codex", Status: 400, Class: ClassRejected,
+		Message: "messages.1.content.0.cache_control: Extra inputs are not permitted; tools.0.input_schema.properties.q.encrypted: unknown keyword"})
 	run := func(path string) string {
 		return a.autoBlacklist(store.ShapeChange{Direction: "request", Kind: "added", Provider: "codex",
 			Endpoint: "chat/completions", Path: path}, facts)
@@ -470,5 +473,36 @@ func TestDriftReviewRunsOneAtATime(t *testing.T) {
 	mu.Unlock()
 	if got != 3 {
 		t.Errorf("decision calls = %d, want one per pending change (3)", got)
+	}
+}
+
+// A field is blacklisted only on a refusal that names it: 429s and refusals
+// about other things say nothing against a new field.
+func TestAutoBlacklistNeedsARefusalNamingTheField(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	a, _ := newServer(s, nil, nil)
+	s.AddUpstreamError(store.UpstreamError{Provider: "claude", Status: 429, Class: ClassFake429, Message: "Rate limited"})
+	s.AddUpstreamError(store.UpstreamError{Provider: "claude", Status: 400, Class: ClassRejected,
+		Message: "messages.2: user messages must have non-empty content"})
+	s.AddUpstreamError(store.UpstreamError{Provider: "claude", Status: 400, Class: ClassRejected,
+		Message: "max_uses_extra: Extra inputs are not permitted"})
+	facts := map[string]any{"failed_answers_since": 3}
+	run := func(path string) string {
+		return a.autoBlacklist(store.ShapeChange{Direction: "request", Kind: "added", Provider: "claude",
+			Endpoint: "messages", Path: path}, facts)
+	}
+	for _, path := range []string{"output_config", "tools[].max_uses", "messages[].content[].cache_control"} {
+		if note := run(path); !strings.Contains(note, "not blacklisted: no refusal names") {
+			t.Errorf("%s: note = %q, want it refused for lack of a naming refusal", path, note)
+		}
+	}
+	if got := reviewFilters(t, s); len(got) != 0 {
+		t.Errorf("filters = %v, want none", got)
+	}
+	s.AddUpstreamError(store.UpstreamError{Provider: "claude", Status: 400, Class: ClassRejected,
+		Message: "output_config: Extra inputs are not permitted"})
+	if note := run("output_config"); !strings.Contains(note, "blacklisted output_config") {
+		t.Errorf("output_config named by a refusal: note = %q", note)
 	}
 }

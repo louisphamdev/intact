@@ -353,6 +353,8 @@ func (a *api) autoBlacklist(c store.ShapeChange, facts map[string]any) string {
 		return "not blacklisted: no answer failed since"
 	case essentialField(pattern):
 		return "not blacklisted: the request needs " + pattern
+	case !a.refusalNames(c.Provider, c.At, pattern):
+		return "not blacklisted: no refusal names " + fieldLeaf(pattern)
 	case a.filterInPlace(c.Provider, filter.Field, pattern):
 		return "already blacklisted " + pattern
 	}
@@ -364,6 +366,45 @@ func (a *api) autoBlacklist(c store.ShapeChange, facts map[string]any) string {
 		Lines: []string{"Provider: " + pnameOf(c.Provider), "Field " + c.Kind + " on " + c.Endpoint,
 			fmt.Sprintf("Refused requests since: %d", facts["failed_answers_since"].(int))}, Path: "#/drift/all"})
 	return "blacklisted " + pattern
+}
+
+// fieldLeaf is the last named segment of a field pattern, "" when it has none.
+func fieldLeaf(pattern string) string {
+	parts := strings.Split(pattern, ".")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i] != "*" && parts[i] != "" {
+			return parts[i]
+		}
+	}
+	return ""
+}
+
+// refusalNames reports whether a 400 refusal since the change names the
+// field. Counting every refusal or 429 of the provider blacklisted each new
+// field on an account that was being rate limited.
+func (a *api) refusalNames(prov, since, pattern string) bool {
+	leaf := fieldLeaf(pattern)
+	if leaf == "" {
+		return false
+	}
+	isIdent := func(b byte) bool {
+		return b == '_' || b == '-' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	}
+	list, _ := a.store.ListUpstreamErrors(store.ErrorFilter{Provider: prov, Since: since, Class: ClassRejected, Limit: 5000})
+	for _, e := range list {
+		for m, i := e.Message, 0; ; {
+			j := strings.Index(m[i:], leaf)
+			if j < 0 {
+				break
+			}
+			s, end := i+j, i+j+len(leaf)
+			if (s == 0 || !isIdent(m[s-1])) && (end == len(m) || !isIdent(m[end])) {
+				return true
+			}
+			i = s + 1
+		}
+	}
+	return false
 }
 
 // reviewPending judges the drift changes and the contract findings waiting

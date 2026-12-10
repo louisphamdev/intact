@@ -40,6 +40,31 @@ func init() {
 	quotaFetchers["opencode-go"] = quotaOpenCodeGo
 }
 
+// quotaHTTPError is a non-2xx answer of a quota endpoint. Its text stays
+// "<status>: <body>", which callers match on (a "401:" prefix).
+type quotaHTTPError struct {
+	Status     int
+	RetryAfter time.Duration
+	Msg        string
+}
+
+func (e *quotaHTTPError) Error() string { return fmt.Sprintf("%d: %s", e.Status, e.Msg) }
+
+// retryAfter reads Retry-After as seconds or an HTTP date; 0 when absent.
+func retryAfter(h http.Header) time.Duration {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return time.Until(t)
+	}
+	return 0
+}
+
 // fetchJSON sends one request and decodes a JSON answer; it returns the
 // response headers too.
 func fetchJSON(ctx context.Context, method, url string, headers map[string]string, body any, out any) (http.Header, error) {
@@ -70,7 +95,7 @@ func fetchJSON(ctx context.Context, method, url string, headers map[string]strin
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return resp.Header, fmt.Errorf("%d: %s", resp.StatusCode, msg)
+		return resp.Header, &quotaHTTPError{Status: resp.StatusCode, RetryAfter: retryAfter(resp.Header), Msg: msg}
 	}
 	if out != nil {
 		d := json.NewDecoder(bytes.NewReader(raw))

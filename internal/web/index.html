@@ -527,7 +527,7 @@ const VI={
 // quota
 'resets in {0}':'reset sau {0}','resetting':'đang reset','{0}% used':'đã dùng {0}%','Reading quota…':'Đang đọc hạn mức…','No quota data to choose from.':'Không có dữ liệu hạn mức để chọn.',
 'Nothing to show. Use Edit to choose what to show.':'Không có gì để hiện. Bấm Sửa để chọn mục cần hiện.','From the rate-limit headers of the last answer, {0}':'Từ header rate-limit của response gần nhất, {0}',
-'last answer':'response gần nhất','Main only':'Chỉ mục chính','applies to every {0} account':'áp dụng cho mọi tài khoản {0}','Per model':'Theo model',
+'last answer':'response gần nhất','stale':'cũ','Last good read {0}; the provider refuses a new read now':'Lần đọc được gần nhất {0}; provider đang từ chối lần đọc mới','Cannot read quota: {0}':'Không đọc được quota: {0}','Main only':'Chỉ mục chính','applies to every {0} account':'áp dụng cho mọi tài khoản {0}','Per model':'Theo model',
 'Resets':'Lượt reset','Claim':'Nhận','Claim reset':'Nhận lượt reset','Confirm':'Xác nhận','Result unknown':'Kết quả chưa rõ','Check again':'Kiểm tra lại','Try again':'Thử lại',
 'Claiming…':'Đang nhận…','Reset claimed':'Đã nhận reset',
 'Claiming this reset cannot be undone. Are you sure you want to proceed?':'Lượt nhận này không thể hoàn tác. Bạn có chắc chắn muốn tiếp tục không?',
@@ -2902,7 +2902,7 @@ async function viewQuota(v,prov){
       const rsts=visibleResets(q);
       const prefix=q.connectionId+':';
       const hasClaim=[...claimState.keys()].some(k=>k.startsWith(prefix));
-      return (wins.length&&(editing||shownWindows(q,view).length))||rsts.length||hasClaim;
+      return (wins.length&&(editing||shownWindows(q,view).length))||rsts.length||hasClaim||(!editing&&q.error);
     });
     if(!list.length){grid.replaceChildren(el('div',{class:'card empty',text:editing?'No quota data to choose from.':'Nothing to show. Use Edit to choose what to show.'}));return}
     grid.replaceChildren(...list.map(q=>{
@@ -2911,11 +2911,13 @@ async function viewQuota(v,prov){
       const head=el('div',{class:'cardh'},avatar(q.provider,true),
         el('div',{class:'grow',style:'min-width:0'},el('div',{style:'font-weight:600',text:pname(q.provider)}),
           el('div',{class:'faint small',style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap',text:(q.label||'')+(q.plan?' · '+q.plan:'')})),
-        q.source==='headers'?el('span',{class:'badge',title:t('From the rate-limit headers of the last answer, {0}',q.fetchedAt)},'last answer'):null);
+        q.source==='headers'&&q.windows.length?el('span',{class:'badge',title:t('From the rate-limit headers of the last answer, {0}',q.fetchedAt)},'last answer'):null,
+        q.source==='stale'?el('span',{class:'badge warn',title:t('Last good read {0}; the provider refuses a new read now',q.fetchedAt)},'stale'):null);
       if(!editing){
         const winsBox=shownWindows(q,view).map(w=>quotaWindow({...w,name:w.name.replace(/^model /,'')}));
         const resetsBox=quotaResetsBlock(q,force=>load(force,q.connectionId));
-        return el('div',{class:'card'},head,el('div',{style:'padding:1rem 1.25rem;display:grid;gap:.9rem'},winsBox,resetsBox));
+        const errBox=q.error?el('div',{class:'err-msg',style:'overflow-wrap:anywhere',title:q.error,text:t('Cannot read quota: {0}',q.error.split('\n').map(x=>x.trim()).join(' ').slice(0,160))}):null;
+        return el('div',{class:'card'},head,el('div',{style:'padding:1rem 1.25rem;display:grid;gap:.9rem'},winsBox,resetsBox,errBox));
       }
       // Edit: tick the windows to show for this provider.
       const cur=new Set(shownWindows(q,view).map(w=>w.name));

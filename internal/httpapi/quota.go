@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -32,7 +33,7 @@ type AccountQuota struct {
 	Provider     string        `json:"provider"`
 	Label        string        `json:"label"`
 	Plan         string        `json:"plan,omitempty"`
-	Source       string        `json:"source"` // "api": read from the provider; "headers": from the last answer
+	Source       string        `json:"source"` // "api": read from the provider; "headers": from the last answer; "stale": last good read, Error says why it is not current
 	Windows      []QuotaWindow `json:"windows"`
 	Resets       []QuotaReset  `json:"resets"`
 	ResetsError  string        `json:"resetsError,omitempty"`
@@ -46,9 +47,26 @@ type AccountQuota struct {
 	// doneAt is when the read finished, at full precision; FetchedAt is rounded
 	// to the second and marks the start.
 	doneAt time.Time
+	// retryUntil holds every read of this account after the provider
+	// answered 429, so the page and classify429 do not keep the limit alive.
+	retryUntil time.Time
 }
 
-const quotaTTL = time.Minute
+const (
+	quotaTTL        = time.Minute
+	quotaBackoffMin = 5 * time.Minute
+	quotaBackoffMax = 30 * time.Minute
+)
+
+// quotaBackoff is how long to stop reading after err: Retry-After within
+// [quotaBackoffMin, quotaBackoffMax] for a 429, else 0.
+func quotaBackoff(err error) time.Duration {
+	var he *quotaHTTPError
+	if !errors.As(err, &he) || he.Status != http.StatusTooManyRequests {
+		return 0
+	}
+	return min(max(he.RetryAfter, quotaBackoffMin), quotaBackoffMax)
+}
 
 type quotaFlight struct {
 	seq  uint64
@@ -62,6 +80,36 @@ type quotaCache struct {
 	m         map[string]AccountQuota
 	highWater map[string]uint64
 	flights   map[string]*quotaFlight
+	// lastGood is each account's last read with windows. Only the quota
+	// list shows it; routing and classify429 read m, which holds the error.
+	lastGood map[string]AccountQuota
+}
+
+// put stores res as the account's current quota; the caller holds mu.
+func (qc *quotaCache) put(id string, res AccountQuota) {
+	qc.m[id] = res
+	if res.Error == "" && len(res.Windows) > 0 {
+		if qc.lastGood == nil {
+			qc.lastGood = map[string]AccountQuota{}
+		}
+		qc.lastGood[id] = res
+	}
+}
+
+// withLastGood answers a failed read that has no windows with the account's
+// last good read, marked stale and carrying the current error.
+func (a *api) withLastGood(q AccountQuota) AccountQuota {
+	if q.Error == "" || len(q.Windows) > 0 {
+		return q
+	}
+	a.quota.mu.Lock()
+	g, ok := a.quota.lastGood[q.ConnectionID]
+	a.quota.mu.Unlock()
+	if !ok {
+		return q
+	}
+	g.Source, g.Error = "stale", q.Error
+	return g
 }
 
 type quotaFetcher func(a *api, ctx context.Context, c store.Connection, token string) (AccountQuota, error)
@@ -96,6 +144,10 @@ func (a *api) quotaFor(ctx context.Context, c store.Connection, refresh bool) Ac
 	}
 
 	q, hit := a.quota.m[c.ID]
+	if hit && time.Now().Before(q.retryUntil) {
+		a.quota.mu.Unlock()
+		return q
+	}
 	if hit && !refresh {
 		if t, err := time.Parse(time.RFC3339, q.FetchedAt); err == nil && time.Since(t) < quotaTTL {
 			a.quota.mu.Unlock()
@@ -161,6 +213,9 @@ func (a *api) quotaFor(ctx context.Context, c store.Connection, refresh bool) Ac
 			}
 			if err != nil {
 				res.Error = err.Error()
+				if d := quotaBackoff(err); d > 0 {
+					res.retryUntil = time.Now().Add(d)
+				}
 			}
 		}
 		if len(res.Windows) == 0 {
@@ -187,7 +242,7 @@ func (a *api) quotaFor(ctx context.Context, c store.Connection, refresh bool) Ac
 		a.quota.mu.Lock()
 		if seq > a.quota.highWater[c.ID] {
 			a.quota.highWater[c.ID] = seq
-			a.quota.m[c.ID] = res
+			a.quota.put(c.ID, res)
 		}
 		a.quota.mu.Unlock()
 		return res
@@ -198,7 +253,7 @@ func (a *api) quotaFor(ctx context.Context, c store.Connection, refresh bool) Ac
 		a.quota.mu.Lock()
 		if seq > a.quota.highWater[c.ID] {
 			a.quota.highWater[c.ID] = seq
-			a.quota.m[c.ID] = res
+			a.quota.put(c.ID, res)
 		}
 		myFlight.res = res
 		close(myFlight.done)
@@ -266,7 +321,7 @@ func (a *api) freshQuota(ctx context.Context, c store.Connection) (AccountQuota,
 	}
 	if seq > a.quota.highWater[c.ID] {
 		a.quota.highWater[c.ID] = seq
-		a.quota.m[c.ID] = got
+		a.quota.put(c.ID, got)
 	}
 	a.quota.mu.Unlock()
 	return got, nil
@@ -319,7 +374,7 @@ func (a *api) quotaList(allowRefresh bool) http.HandlerFunc {
 				defer wg.Done()
 				ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 				defer cancel()
-				out[i] = a.quotaFor(ctx, c, refresh)
+				out[i] = a.withLastGood(a.quotaFor(ctx, c, refresh))
 			}(i, c)
 		}
 		wg.Wait()

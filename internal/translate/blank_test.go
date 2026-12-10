@@ -29,6 +29,22 @@ func TestWithoutNamelessToolUseDropsTheCallAndItsResult(t *testing.T) {
 	}
 }
 
+// A user turn that held only the results of nameless calls must not go out with
+// no blocks: Anthropic answers 400 "user messages must have non-empty content".
+func TestWithoutNamelessToolUseLeavesNoEmptyUserTurn(t *testing.T) {
+	in := []byte(`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},` +
+		`{"role":"assistant","content":[{"type":"text","text":"go"},{"type":"tool_use","id":"t1","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}]}`)
+	var got map[string]any
+	if err := json.Unmarshal(WithoutNamelessToolUse(in), &got); err != nil {
+		t.Fatal(err)
+	}
+	u := got["messages"].([]any)[2].(map[string]any)["content"].([]any)
+	if len(u) != 1 || u[0].(map[string]any)["text"] != blankStandIn {
+		t.Fatalf("emptied user turn = %v, want the stand-in", u)
+	}
+}
+
 func TestWithoutNamelessToolUseKeepsCleanBodyBytes(t *testing.T) {
 	in := []byte(`{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}]}`)
 	if out := WithoutNamelessToolUse(in); string(out) != string(in) {

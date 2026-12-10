@@ -31,6 +31,12 @@ var essentialPaths = [][]string{
 	{"tools", "*", "function", "parameters"},
 	{"tools", "*", "input_schema"},
 	{"tools", "*", "parameters"},
+	// A content block's identity: a tool_use without its name is dropped with its result,
+	// which can leave a user turn with no content at all.
+	{"messages", "*", "content", "*", "type"},
+	{"messages", "*", "content", "*", "name"},
+	{"messages", "*", "content", "*", "id"},
+	{"messages", "*", "content", "*", "tool_use_id"},
 }
 
 // systemLines are ordinary system-prompt lines. An expression that matches one

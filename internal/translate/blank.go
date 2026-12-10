@@ -152,7 +152,8 @@ func WithoutNamelessToolUse(body []byte) []byte {
 			kept = append(kept, b)
 		}
 		if changed && len(kept) != len(blocks) {
-			if len(kept) == 0 && str(msg["role"]) == "assistant" {
+			// Anthropic refuses a message of either role with no blocks.
+			if len(kept) == 0 {
 				kept = []any{obj{"type": "text", "text": blankStandIn}}
 			}
 			msg["content"] = kept

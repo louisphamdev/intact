@@ -23,6 +23,10 @@ var refusedFieldRules = []string{
 	"input.*.content", "contents.*.parts", "contents.*.parts.*.text", "request.systemInstruction",
 	// a tool's identity
 	"tools.*.name", "tools.*.function", "tools.*.function.name", "tools.*.input_schema",
+	// A tool call in the history: the drift review once stripped tool_use.name, and every
+	// tool turn of a non-Bifrost client then went out empty (400 "non-empty content").
+	"messages.*.content.*.name", "messages.*.content.*.id", "messages.*.content.*.input",
+	"messages.*.content.*.tool_use_id", "messages.*.content.*.type",
 }
 
 // acceptedFieldRules remove something a provider refuses and nothing else.

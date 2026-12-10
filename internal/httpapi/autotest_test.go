@@ -299,3 +299,46 @@ func TestAutoTestRateLimitedGoesOffAndManualTestSetsSwitch(t *testing.T) {
 		t.Error("a failed manual test left the model on")
 	}
 }
+
+// A model that only answers with a tool call passes the test once it is given
+// a tool, and the test's own failed tries do not reach the error log, whose
+// review would alert on an error the test itself caused.
+func TestAutoTestToolOnlyModel(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/models" {
+			w.Write([]byte(`{"data":[{"id":"toolcall:free"},{"id":"bad"}]}`))
+			return
+		}
+		var b struct {
+			Model string
+			Tools []any
+		}
+		json.NewDecoder(r.Body).Decode(&b)
+		if b.Model == "bad" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"no such model"}}`))
+			return
+		}
+		if len(b.Tools) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"The toolcall model requires a non-empty 'tools' array; it can only respond with a tool choice"}}`))
+			return
+		}
+		w.Write([]byte(`{"choices":[{"message":{"content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"ok","arguments":"{}"}}]}}]}`))
+	}))
+	defer up.Close()
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	s.CreateConnection("groq", "g", "k")
+	h := New(s, map[string]string{"groq": up.URL})
+	tableOf(t, h, "groq")
+	post(h, "/providers/groq/model-policy", `{"autoTest":true}`)
+	waitIdle(t, h, "groq")
+	m := tableOf(t, h, "groq")
+	if !m["toolcall:free"].Active || m["bad"].Active {
+		t.Errorf("auto test: toolcall=%+v bad=%+v", m["toolcall:free"], m["bad"])
+	}
+	if errs, _ := s.ListUpstreamErrors(store.ErrorFilter{}); len(errs) != 0 {
+		t.Errorf("model tests logged %d upstream error(s): %+v", len(errs), errs)
+	}
+}

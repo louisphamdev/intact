@@ -151,9 +151,32 @@ func (a *api) runModelTest(ctx context.Context, prov, model, pin string) modelTe
 	return res
 }
 
+// testTool is the tool offered to a model that only answers with a tool call.
+var testTool = map[string]any{"type": "function", "function": map[string]any{"name": "ok",
+	"description": "Say OK.", "parameters": map[string]any{"type": "object", "properties": map[string]any{}}}}
+
 func (a *api) runChatTest(ctx context.Context, prov, model string) modelTest {
-	body, _ := json.Marshal(map[string]any{"model": prov + "/" + model, "max_tokens": 64,
-		"messages": []any{map[string]any{"role": "user", "content": "Reply with the single word OK."}}})
+	res := a.chatTestOnce(ctx, prov, model, false)
+	if !res.OK && res.Status == http.StatusBadRequest && needsTools(res.Message) {
+		res = a.chatTestOnce(ctx, prov, model, true)
+	}
+	return res
+}
+
+// needsTools reads a refusal that asks for a tools array, as a tool-call-only
+// model answers a plain prompt.
+func needsTools(msg string) bool {
+	m := strings.ToLower(msg)
+	return strings.Contains(m, "tools") && (strings.Contains(m, "require") || strings.Contains(m, "non-empty") || strings.Contains(m, "must"))
+}
+
+func (a *api) chatTestOnce(ctx context.Context, prov, model string, withTool bool) modelTest {
+	in := map[string]any{"model": prov + "/" + model, "max_tokens": 64,
+		"messages": []any{map[string]any{"role": "user", "content": "Reply with the single word OK."}}}
+	if withTool {
+		in["tools"] = []any{testTool}
+	}
+	body, _ := json.Marshal(in)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	req := withPrincipal(httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body))), intactJob)
@@ -167,8 +190,9 @@ func (a *api) runChatTest(ctx context.Context, prov, model string) modelTest {
 	var d struct {
 		Choices []struct {
 			Message struct {
-				Content   string `json:"content"`
-				Reasoning string `json:"reasoning_content"`
+				Content   string            `json:"content"`
+				Reasoning string            `json:"reasoning_content"`
+				ToolCalls []json.RawMessage `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 		Error json.RawMessage `json:"error"`
@@ -178,6 +202,9 @@ func (a *api) runChatTest(ctx context.Context, prov, model string) modelTest {
 	case rec.Code == http.StatusOK && len(d.Choices) > 0:
 		res.OK = true
 		res.Message = strings.TrimSpace(d.Choices[0].Message.Content)
+		if res.Message == "" && len(d.Choices[0].Message.ToolCalls) > 0 {
+			res.Message = "(tool call)"
+		}
 		if res.Message == "" && d.Choices[0].Message.Reasoning != "" {
 			res.Message = "(reasoning only)"
 		}

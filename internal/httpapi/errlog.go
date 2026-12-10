@@ -162,6 +162,11 @@ func (a *api) sendLogged(r *http.Request, p provider.Provider, conn store.Connec
 		}
 		return resp, err
 	}
+	if r.Context().Value(modelTestKey{}) != nil {
+		// A model test keeps its own result; its prompt, not a client, caused
+		// this error, so the error review must not act or alert on it.
+		return resp, err
+	}
 	if r.Context().Err() != nil && e.Status == 0 {
 		// The client went away; not the provider's error, but say how long it waited.
 		log.Printf("v1 upstream: client=%s gave up after %dms waiting on %s/%s conn=%s model=%s: %v",

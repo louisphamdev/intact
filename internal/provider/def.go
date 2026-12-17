@@ -57,6 +57,9 @@ type Def struct {
 	// StreamOnly: the provider refuses a request without stream:true, so intact always asks for a
 	// stream and folds it into one body for a caller that did not ask for one.
 	StreamOnly bool `json:"streamOnly,omitempty"`
+	// TestSystem is the system prompt of intact's own test calls, for a provider that admits
+	// only a coding client's prompt (xingchi: "You are Codex."). Real calls are left as sent.
+	TestSystem string `json:"testSystem,omitempty"`
 	// Builtin marks a def as fixed (not stored, not editable).
 	Builtin bool `json:"builtin,omitempty"`
 	// Of names the built-in provider this one copies: the same upstream, sign-in and
@@ -213,7 +216,8 @@ func (d Def) Provider() Provider {
 	}
 	p := Provider{ID: d.ID, BaseURL: d.BaseURL, AuthHeader: d.AuthHeader, AuthPrefix: d.AuthPrefix,
 		Models: d.Models, Defaults: map[string]string{}, Identity: d.Identity,
-		ReplayReasoning: d.ReplayReasoning, StreamOnly: d.StreamOnly, QuotaURL: d.QuotaURL}
+		ReplayReasoning: d.ReplayReasoning, StreamOnly: d.StreamOnly, QuotaURL: d.QuotaURL,
+		TestSystem: d.TestSystem}
 	if d.Of == "" && len(d.Identity) > 0 {
 		id := make(map[string]string, len(p.Identity)+len(d.Identity))
 		for k, v := range p.Identity {

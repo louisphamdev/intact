@@ -1812,7 +1812,12 @@ async function declareProvider(id){
     el('div',{style:'display:grid;grid-template-columns:1fr 3fr;gap:.75rem;align-items:start'},
       row('Color',inp('color',{type:'color',style:'min-height:36px;padding:2px'})),
       row('Icon URL',inp('icon',{placeholder:'https://…/logo.png'}))));
+  // Fields the form has no input for (identity, testSystem) ride along unchanged, so a save from
+  // the form does not drop them.
+  const FORM_KEYS=['id','name','kind','api','baseUrl','authHeader','authPrefix','headers','modelsUrl','quotaUrl','models','color','icon','oauth','replayReasoning','streamOnly','builtin'];
+  let kept={};
   const fill=d=>{
+    kept=Object.fromEntries(Object.entries(d).filter(([k])=>!FORM_KEYS.includes(k)));
     kind.value=d.kind||'apikey';apiSel.value=d.api||'openai';
     for(const k of ['id','name','baseUrl','authHeader','authPrefix','modelsUrl','quotaUrl','icon'])f[k].value=d[k]||'';
     f.color.value=d.color||'#52525b';f.headers.value=kvText(d.headers);f.models.value=(d.models||[]).join('\n');replay.checked=!!d.replayReasoning;streamOnly.checked=!!d.streamOnly;
@@ -1821,7 +1826,7 @@ async function declareProvider(id){
     f.id.readOnly=!!id;show();
   };
   const read=()=>{
-    const d={id:f.id.value.trim(),name:f.name.value.trim(),kind:kind.value,api:apiSel.value,baseUrl:f.baseUrl.value.trim(),
+    const d={...kept,id:f.id.value.trim(),name:f.name.value.trim(),kind:kind.value,api:apiSel.value,baseUrl:f.baseUrl.value.trim(),
       authHeader:f.authHeader.value.trim(),authPrefix:f.authPrefix.value,headers:kvParse(f.headers.value,':'),
       modelsUrl:f.modelsUrl.value.trim(),quotaUrl:f.quotaUrl.value.trim(),models:f.models.value.split('\n').map(s=>s.trim()).filter(Boolean),
       color:f.color.value==='#52525b'?'':f.color.value,icon:f.icon.value.trim()};

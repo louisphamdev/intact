@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/louisphamdev/intact/internal/provider"
 	"github.com/louisphamdev/intact/internal/store"
 )
 
@@ -367,5 +369,44 @@ func TestClaudeAccountTestNamesClaudeCode(t *testing.T) {
 	rec := post(h, "/accounts/"+c.ID+"/test", `{"model":"claude-sonnet-5"}`)
 	if !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("claude account test = %s; upstream system = %s", rec.Body.String(), gotSystem.Load())
+	}
+}
+
+// A reseller that admits only a coding client's own system prompt (xingchi:
+// "You are Codex.") refuses intact's bare test with 403 client_not_allowed. The
+// provider's definition names the system prompt its test calls carry.
+func TestDeclaredProviderTestCarriesItsTestSystem(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(raw), "You are Codex.") {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error":{"code":"client_not_allowed","message":"client not allowed","type":"permission_error"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n"+
+			"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n")
+	}))
+	defer up.Close()
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	defer provider.SetDeclared(nil)
+	var d provider.Def
+	if err := json.Unmarshal([]byte(`{"id":"xingchi-test","kind":"apikey","api":"responses","baseUrl":"`+up.URL+
+		`","modelsUrl":"none","models":["gpt-6.1-sol"],"testSystem":"You are Codex."}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutProviderDef(d); err != nil {
+		t.Fatal(err)
+	}
+	provider.SetDeclared([]provider.Def{d})
+	c, _ := s.CreateConnection("xingchi-test", "x", "k")
+	h := New(s, map[string]string{"xingchi-test": up.URL})
+	rec := post(h, "/accounts/"+c.ID+"/test", `{"model":"gpt-6.1-sol"}`)
+	if !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("declared provider test = %s", rec.Body.String())
+	}
+	if defs, _ := s.ProviderDefs(); len(defs) != 1 || defs[0].TestSystem != "You are Codex." {
+		t.Errorf("stored defs lost testSystem: %+v", defs)
 	}
 }

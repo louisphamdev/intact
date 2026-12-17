@@ -63,6 +63,9 @@ type Provider struct {
 	// CredentialBeta lists the Anthropic-Beta values the credential cannot work
 	// without; they are added to a native client's own list when it lacks them.
 	CredentialBeta []string
+	// TestSystem is the system prompt of intact's own test calls. Claude's
+	// sign-in token gets an instant 429 unless the system prompt names Claude Code.
+	TestSystem string
 	// ReplayReasoning: a translated chat request carries the caller's thinking as reasoning_content
 	// on its tool-call turns. Only a declared provider opts in (see Def); no built-in one does.
 	ReplayReasoning bool
@@ -246,6 +249,7 @@ var registry = map[string]Provider{
 		AuthPrefix:     "Bearer ",
 		BifrostUA:      "claude-cli/",
 		CredentialBeta: []string{"claude-code-20250219", "oauth-2025-04-20"},
+		TestSystem:     "You are Claude Code, Anthropic's official CLI for Claude.",
 		Identity: map[string]string{
 			"User-Agent": "claude-cli/" + ClaudeCLIVersion + " (external, sdk-cli)",
 			"X-App":      "cli",

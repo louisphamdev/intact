@@ -342,3 +342,30 @@ func TestAutoTestToolOnlyModel(t *testing.T) {
 		t.Errorf("model tests logged %d upstream error(s): %+v", len(errs), errs)
 	}
 }
+
+// Anthropic answers a Claude sign-in token with an instant 429 unless the system
+// prompt names Claude Code, so a test that sends a bare prompt fails every account.
+func TestClaudeAccountTestNamesClaudeCode(t *testing.T) {
+	var gotSystem atomic.Value
+	gotSystem.Store("")
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ System json.RawMessage }
+		json.NewDecoder(r.Body).Decode(&b)
+		gotSystem.Store(string(b.System))
+		if !strings.Contains(string(b.System), "You are Claude Code, Anthropic's official CLI for Claude.") {
+			w.WriteHeader(http.StatusTooManyRequests)
+			w.Write([]byte(`{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}`))
+			return
+		}
+		w.Write([]byte(`{"id":"m1","type":"message","role":"assistant","model":"claude-sonnet-5","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":1}}`))
+	}))
+	defer up.Close()
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	c, _ := s.CreateConnection("claude", "c", "sk-ant-oat01-x")
+	h := New(s, map[string]string{"claude": up.URL})
+	rec := post(h, "/accounts/"+c.ID+"/test", `{"model":"claude-sonnet-5"}`)
+	if !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("claude account test = %s; upstream system = %s", rec.Body.String(), gotSystem.Load())
+	}
+}

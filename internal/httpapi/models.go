@@ -171,8 +171,11 @@ func needsTools(msg string) bool {
 }
 
 func (a *api) chatTestOnce(ctx context.Context, prov, model string, withTool bool) modelTest {
-	in := map[string]any{"model": prov + "/" + model, "max_tokens": 64,
-		"messages": []any{map[string]any{"role": "user", "content": "Reply with the single word OK."}}}
+	msgs := []any{map[string]any{"role": "user", "content": "Reply with the single word OK."}}
+	if p, ok := provider.Lookup(prov); ok && p.TestSystem != "" {
+		msgs = append([]any{map[string]any{"role": "system", "content": p.TestSystem}}, msgs...)
+	}
+	in := map[string]any{"model": prov + "/" + model, "max_tokens": 64, "messages": msgs}
 	if withTool {
 		in["tools"] = []any{testTool}
 	}

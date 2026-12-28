@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["core", "parts", "store", "translate", "contract", "server", "parity"]
+
+[workspace.package]
+version = "0.3.0-alpha.1"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+intact-core = { path = "core" }
+intact-parts = { path = "parts" }
+intact-store = { path = "store" }
+intact-translate = { path = "translate" }
+intact-contract = { path = "contract" }
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
+base64 = "0.23.1"
+bytes = "1.12.2"
+flate2 = "1.2.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["server", "client", "http1", "http2"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio", "client-legacy", "http1", "http2"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+liblzma = { version = "0.4", default-features = false, features = ["static"] }
+postgres = "0.19.15"
+regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustls-pki-types = "1.16.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value", "arbitrary_precision", "float_roundtrip"] }
+tokio = { version = "1.55.1", default-features = false, features = ["rt", "net", "io-util", "time", "signal", "macros", "sync", "process"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tower-service = "0.3.3"
+url = "2.5.9"
+webpki-roots = "1.0.12"
+
+# A panic ends one request, as in the Go build, so it must unwind.
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+debug = "line-tables-only"

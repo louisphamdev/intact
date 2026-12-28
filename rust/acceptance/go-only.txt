@@ -1,0 +1,29 @@
+# The tests that cannot pass against the Rust server, because they read or change the memory of the Go process, with the
+# Rust tests that take their place. run.sh does not run them.
+#
+# Go test                                              what it reaches into            Rust test
+TestSpentAccountIsSkippedUntilItsReset                 quotaFetchers                  flow_tests::a_spent_account_is_skipped_until_its_reset
+TestFirst429ParksTheAccountAtOnce                      quotaFetchers, quota cache     flow_tests::the_first_429_parks_an_account_at_once
+TestSessionHitKeepsStandbyLast                         the sessions                   flow_tests::the_account_of_a_session_comes_first_and_a_standby_last
+TestLongContextBetaFollowsTheModelWindow               the model catalog              flow_tests::the_long_context_beta_follows_the_window_of_the_model
+TestV1SilentUpstreamEndsOnTheHeaderLimit               upstream.StreamHeader          flow_tests::a_provider_that_never_answers_ends_on_the_header_limit
+TestV1StalledStreamEndsOnTheIdleLimit                  upstream.StreamIdle            flow_tests::a_stream_that_stalls_ends_on_the_idle_limit
+TestDeviceLaneHasItsOwnBudget                          the counts of the login guard  loginguard::an_attempt_is_charged_first_and_a_right_code_gives_it_back
+TestAutoTestRateLimitedGoesOffAndManualTestSetsSwitch  autoTestRetry                  autotest::a_busy_model_is_off_and_a_manual_test_sets_the_switch
+TestProfileAPI                                         loadDefs                       profiles::a_profile_that_cannot_route_is_refused
+TestProviderDefCredentialsAreMaskedForAKey             provider.Declared              provdefs::only_an_admin_reads_the_credentials_of_a_def
+TestAntigravitySignInOnAFreshInstallFindsTheSecret     findAntigravitySecret          login::antigravity_signs_in_only_with_the_client_secret
+TestAntigravitySignInWithNoSecretFoundNamesTheVariable findAntigravitySecret          login::antigravity_signs_in_only_with_the_client_secret
+TestClaimCodexUnknownRetryLikelySpent                  the open claims                quota_resets::a_codex_credit_is_claimed
+TestClaimUnknownAndLikelySpentLifecycle                the open claims                quota_resets::a_claim_with_an_unknown_outcome_blocks_the_others
+TestDeclaredQuotaURLFillsTheAccountID                  provider.SetDeclared           quota_providers::a_declared_quota_url_gets_the_credential_and_the_account
+TestQuotaListShowsLastGoodWhenReadFails                quotaFetchers                  quota::a_429_stops_the_reads_and_the_list_shows_the_last_good_one
+TestC3OpenerAccessControl                              the open captures              contracts::only_the_opener_of_a_trace_adds_its_half
+TestContractsTraceRoutes                               the open captures              contracts::only_the_opener_of_a_trace_adds_its_half, contracts::an_upload_is_checked_in_order
+TestDriftReviewRunsOneAtATime                          reviewPending                  driftreview::one_pass_runs_at_a_time
+TestErrorReviewRunsOneAtATime                          reviewErrors                   errreview::one_pass_runs_at_a_time
+TestDriftLearnsClientsApartAndSkipsArguments           the learned structures         drift::clients_are_learned_apart_and_arguments_not_at_all
+#
+# These use the SQL of SQLite, so they fail with PostgreSQL against the Go server too.
+postgres TestC18NoRawStorage
+postgres TestOAuthUpdateAfterRefreshFailureRetainsInMemory

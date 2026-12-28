@@ -522,7 +522,7 @@ func (a *api) driftReview(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if b.Run {
-			n, err := a.reviewPending(r.Context())
+			out, err := a.runReview(r.Context())
 			if errors.Is(err, errReviewRunning) {
 				writeError(w, http.StatusConflict, err.Error())
 				return
@@ -531,16 +531,26 @@ func (a *api) driftReview(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadGateway, err.Error())
 				return
 			}
-			a.review.mu.Lock()
-			a.review.pauseTill, a.review.lastError = time.Time{}, ""
-			a.review.mu.Unlock()
-			out := a.reviewStatus()
-			out["judged"] = n
 			writeJSON(w, out)
 			return
 		}
 	}
 	writeJSON(w, a.reviewStatus())
+}
+
+// runReview judges the waiting changes now. A run that worked ends the pause an
+// earlier failure set. It returns the state, with how many changes it judged.
+func (a *api) runReview(ctx context.Context) (map[string]any, error) {
+	n, err := a.reviewPending(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a.review.mu.Lock()
+	a.review.pauseTill, a.review.lastError = time.Time{}, ""
+	a.review.mu.Unlock()
+	out := a.reviewStatus()
+	out["judged"] = n
+	return out, nil
 }
 
 func (a *api) updateReviewConfig(enabled *bool, decision, resolver *string, ack *float64) (ReviewConfig, error) {

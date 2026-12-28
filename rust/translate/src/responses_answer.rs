@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::common::{Stream, decode, list, new_id, now, num, take};
-use crate::response::first_of;
+use crate::response::{first_of, reasoning_of};
 use crate::responses::content_text;
 use crate::responses_client::{ToolKind, ToolMeta, ToolMetas};
 use crate::stream::{Converter, Handler, is_done, write_event};
@@ -96,13 +96,6 @@ fn id_prefix(kind: ToolKind) -> &'static str {
     }
 }
 
-fn chat_reasoning(msg: &Value) -> &str {
-    match text(&msg["reasoning_content"]) {
-        "" => text(&msg["reasoning"]),
-        reasoning => reasoning,
-    }
-}
-
 /// Why an answer with this finish reason is not complete.
 fn incomplete_reason(finish: &str) -> Option<&'static str> {
     match finish {
@@ -124,11 +117,11 @@ pub fn openai_response_to_responses(body: &[u8], tools: &ToolMetas) -> Result<Ve
     let msg = &choice["message"];
     let incomplete = incomplete_reason(text(&choice["finish_reason"]));
     let mut output = Vec::new();
-    let reasoning = chat_reasoning(msg);
+    let reasoning = reasoning_of(msg);
     if !reasoning.is_empty() {
         output.push(json!({"id": new_id("rs_"), "type": "reasoning", "summary": [{"type": "summary_text", "text": reasoning}]}));
     }
-    let said = content_text(&msg["content"]);
+    let said = content_text(&msg["content"]) + text(&msg["refusal"]);
     let calls = list(&msg["tool_calls"]);
     if !said.is_empty() || calls.is_empty() {
         output.push(json!({"id": new_id("msg_"), "type": "message", "status": "completed", "role": "assistant",
@@ -440,12 +433,16 @@ impl Handler for ToResponses {
         }
         let choice = first_of(&chunk["choices"]);
         let delta = &choice["delta"];
-        let (reasoning, content) = (chat_reasoning(delta), text(&delta["content"]));
+        let reasoning = reasoning_of(delta);
         if !reasoning.is_empty() {
-            self.think(reasoning, out);
+            self.think(&reasoning, out);
         }
-        if !content.is_empty() {
-            self.say(content, out);
+        let said = match (text(&delta["content"]), text(&delta["refusal"])) {
+            (content, "") => Cow::from(content),
+            (content, refusal) => format!("{content}{refusal}").into(),
+        };
+        if !said.is_empty() {
+            self.say(&said, out);
         }
         for part in list(&delta["tool_calls"]) {
             self.call(part, out);

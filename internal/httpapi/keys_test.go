@@ -73,3 +73,20 @@ func TestKeyRoutesNeedTheSession(t *testing.T) {
 		t.Errorf("the key was not deleted: %+v", list)
 	}
 }
+
+// A key with no model list may call every model, so a body that does not decode must not make one.
+func TestCreateKeyRefusesABodyThatDoesNotDecode(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	h := New(s, nil)
+	for body, want := range map[string]int{`{"name":"a","models":"claude/*"}`: 400, `{"name":`: 400, `[]`: 400, ``: 200, `{}`: 200} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, loopbackRequest("POST", "/keys", strings.NewReader(body)))
+		if rec.Code != want {
+			t.Errorf("a key from %q: %d %s, want %d", body, rec.Code, rec.Body.String(), want)
+		}
+	}
+	if keys, _ := s.ListAPIKeys(); len(keys) != 2 {
+		t.Errorf("%d keys, want 2", len(keys))
+	}
+}

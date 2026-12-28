@@ -10,7 +10,6 @@ import (
 
 	"github.com/louisphamdev/intact/internal/provider"
 	"github.com/louisphamdev/intact/internal/store"
-	"github.com/louisphamdev/intact/internal/translate"
 )
 
 // A profile is a named group of one provider's accounts. Its model prefix is
@@ -96,10 +95,11 @@ func (a *api) updateProfile(w http.ResponseWriter, r *http.Request) {
 	if !a.checkProfile(w, p.Provider, name, members, models) {
 		return
 	}
+	prov := p.Provider // p is empty after a refused update
 	p, err = a.store.UpdateProfile(id, store.ProfileUpdate{
 		Name: b.Name, Members: b.Members, Models: b.Models})
 	if errors.Is(err, store.ErrProfileExists) {
-		writeError(w, http.StatusConflict, p.Provider+" already has a profile named "+name)
+		writeError(w, http.StatusConflict, prov+" already has a profile named "+name)
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
@@ -339,37 +339,9 @@ func (a *api) profileModelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("refresh") != "" {
-		if ids, _, ok := a.fetchProfileModels(r.Context(), p); ok {
-			a.catalogIDs(r.Context(), p.Provider) // refresh the shared cache too
-			_ = ids
-		}
+		a.refreshCatalog(r.Context(), p.Provider)
 	}
 	writeJSON(w, map[string]any{"models": a.profileModelIDs(r.Context(), p)})
-}
-
-// fetchProfileModels reads one of the profile's own accounts' model list
-// straight from the provider: the profile fetches through its members, not
-// through whichever account of the provider the catalog picked.
-func (a *api) fetchProfileModels(ctx context.Context, p store.Profile) ([]string, []byte, bool) {
-	conns := a.profileMembers(p)
-	if len(conns) == 0 {
-		return nil, nil, false
-	}
-	pr, ok := a.providerFor(conns[0])
-	if !ok {
-		return nil, nil, false
-	}
-	if pr.API == translate.Antigravity {
-		ids, raw, ok := a.antigravityModels(ctx, conns[0])
-		if ok {
-			ids, _ = groupVariants(ids)
-		}
-		return ids, raw, ok
-	}
-	if pr.NoModelList {
-		return append([]string(nil), pr.Models...), nil, true
-	}
-	return a.fetchModelIDs(ctx, conns[0])
 }
 
 // profileRotationHandler answers GET /api/profiles/{id}/rotation with whose

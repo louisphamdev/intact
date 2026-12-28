@@ -787,3 +787,30 @@ func TestResponsesTerminalFailedStatusIsAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestARequestWithNoMessageLeftSendsAnEmptyList(t *testing.T) {
+	chat, err := OpenAIToAnthropic([]byte(`{"model":"m","messages":[{"role":"system","content":"s"}]}`))
+	if err != nil || !strings.Contains(string(chat), `"messages":[]`) {
+		t.Errorf("OpenAIToAnthropic = %s, %v", chat, err)
+	}
+	one := WithoutUnsignedThinking([]byte(`{"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"x"}]}]}`))
+	if !strings.Contains(string(one), `"messages":[]`) {
+		t.Errorf("WithoutUnsignedThinking = %s", one)
+	}
+}
+
+func TestResponsesCallerSeesARefusalAndReasoningDetails(t *testing.T) {
+	var out buf
+	OpenAIStreamToResponses(&out, strings.NewReader(
+		`data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"why"}]}}]}`+"\n\n"+
+			`data: {"choices":[{"delta":{"refusal":"I cannot"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n"), nil)
+	for _, want := range []string{`"delta":"why"`, `"delta":"I cannot"`, `"text":"I cannot"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the stream has no %s:\n%s", want, out.String())
+		}
+	}
+	whole, err := OpenAIResponseToResponses([]byte(`{"choices":[{"message":{"content":null,"refusal":"I cannot","reasoning_details":[{"text":"why"}]}}]}`), nil)
+	if err != nil || !strings.Contains(string(whole), `"text":"I cannot"`) || !strings.Contains(string(whole), `"text":"why"`) {
+		t.Errorf("OpenAIResponseToResponses = %s, %v", whole, err)
+	}
+}

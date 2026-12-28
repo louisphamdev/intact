@@ -144,7 +144,7 @@ func TestRefreshOutlivesACancelledCaller(t *testing.T) {
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	done2 := make(chan result, 1)
 	go func() {
-		tok, ok := a.forceRefresh(ctx2, c.ID)
+		tok, ok := a.forceRefresh(ctx2, c.ID, "access-1")
 		done2 <- result{tok, ok}
 	}()
 	waitFor(t, arrived, "the token endpoint to receive the forceRefresh exchange")
@@ -171,7 +171,8 @@ func TestRefreshReturnsTheNewTokenWhenTheStoreFails(t *testing.T) {
 			return tok, err == nil
 		}},
 		{"forceRefresh", func(a *api, id string) (string, bool) {
-			return a.forceRefresh(context.Background(), id)
+			used, _ := a.currentSecret(id)
+			return a.forceRefresh(context.Background(), id, used)
 		}},
 	}
 	for _, tc := range cases {
@@ -294,9 +295,13 @@ func TestRefreshUsesTheSignInBodyEncoding(t *testing.T) {
 			if creds, _ := s.OAuth(c.ID); creds.RefreshToken != "rt-1" {
 				t.Errorf("stored refresh token = %q, want rt-1", creds.RefreshToken)
 			}
-			tok2, ok := a.forceRefresh(context.Background(), c.ID)
+			tok2, ok := a.forceRefresh(context.Background(), c.ID, tok)
 			if !ok || tok2 != "tok-2" {
 				t.Fatalf("forceRefresh = %q, ok=%v; want tok-2 and true", tok2, ok)
+			}
+			// A request that was refused with the old token after the renewal takes the new one.
+			if late, ok := a.forceRefresh(context.Background(), c.ID, tok); !ok || late != "tok-2" {
+				t.Fatalf("a second forceRefresh for tok-1 = %q, ok=%v; want tok-2 without another exchange", late, ok)
 			}
 		})
 	}
@@ -377,7 +382,7 @@ func TestOAuthUpdateAfterRefreshFailureRetainsInMemory(t *testing.T) {
 		t.Fatalf("drop trigger: %v", err)
 	}
 
-	tok3, ok := a.forceRefresh(context.Background(), c.ID)
+	tok3, ok := a.forceRefresh(context.Background(), c.ID, "tok-1")
 	if !ok || tok3 != "tok-2" {
 		t.Fatalf("forceRefresh = %q, ok=%v; want tok-2 and true", tok3, ok)
 	}

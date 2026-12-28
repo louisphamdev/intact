@@ -672,13 +672,6 @@ func argsComplete(args string) bool {
 	return ok
 }
 
-func chatReasoning(m obj) string {
-	if s := str(m["reasoning_content"]); s != "" {
-		return s
-	}
-	return str(m["reasoning"])
-}
-
 // OpenAIResponseToResponses converts a whole Chat Completion to a Responses object.
 func OpenAIResponseToResponses(body []byte, tools map[string]ToolMeta) ([]byte, error) {
 	in, err := decode(body)
@@ -690,10 +683,10 @@ func OpenAIResponseToResponses(body []byte, tools map[string]ToolMeta) ([]byte, 
 	finish := str(c["finish_reason"])
 	incomplete := finish == "length" || finish == "content_filter"
 	var output []any
-	if t := chatReasoning(msg); t != "" {
+	if t := reasoningOf(msg); t != "" {
 		output = append(output, obj{"id": newID("rs_"), "type": "reasoning", "summary": []any{obj{"type": "summary_text", "text": t}}})
 	}
-	text := contentText(msg["content"])
+	text := contentText(msg["content"]) + str(msg["refusal"])
 	calls := list(msg["tool_calls"])
 	if text != "" || len(calls) == 0 {
 		output = append(output, obj{"id": newID("msg_"), "type": "message", "status": "completed", "role": "assistant",
@@ -956,10 +949,10 @@ func OpenAIStreamToResponses(dst Flusher, src io.Reader, tools map[string]ToolMe
 			return true
 		}
 		d := asObj(c["delta"])
-		if s := chatReasoning(d); s != "" {
+		if s := reasoningOf(d); s != "" {
 			think(s)
 		}
-		if s := str(d["content"]); s != "" {
+		if s := str(d["content"]) + str(d["refusal"]); s != "" {
 			say(s)
 		}
 		for _, tc := range list(d["tool_calls"]) {

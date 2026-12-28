@@ -506,16 +506,16 @@ mod tests {
         assert_eq!(cat.put("p", entry(&["b"], true)), ["b"]);
     }
 
-    #[tokio::test(flavor = "current_thread")]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
     async fn futures_run_together_and_keep_their_order() {
         let delays = [30, 10, 20];
-        let start = std::time::Instant::now();
+        let start = tokio::time::Instant::now();
         let got = all(delays.map(|ms| async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
             ms
         }))
         .await;
         assert_eq!(got, delays);
-        assert!(start.elapsed() < Duration::from_millis(55));
+        assert!(start.elapsed() < Duration::from_millis(35));
     }
 }

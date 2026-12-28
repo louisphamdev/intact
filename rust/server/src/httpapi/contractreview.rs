@@ -131,7 +131,7 @@ impl Api {
             let note = if v.note.is_empty() { v.cause.clone() } else { format!("{}: {}", v.cause, v.note) };
             match resolve_finding(db, &id, "wontfix", &format!("{REVIEW_WHO}{}", v.by), &note) {
                 Ok(()) | Err(ResolveError::Conflict) => Ok(()),
-                Err(ResolveError::Other(reason)) => Err(reason),
+                Err(err) => Err(err.to_string()),
             }
         };
         self.store.run(write).await

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"time"
 
@@ -188,6 +189,7 @@ func (a *api) replay(ctx context.Context, e store.UpstreamError, body []byte) (i
 	// The stored endpoint carries its own query; the request must not add it
 	// again.
 	r := withPrincipal(httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/replay", nil), intactJob)
+	r.Header.Set("Content-Type", "application/json")
 	resp, err := a.send(r, p, conn.Provider, e.Endpoint, secret, body)
 	if err != nil {
 		return 0, "", err
@@ -801,7 +803,8 @@ func (a *api) errReviewStatus() map[string]any {
 
 // errorVerdicts serves the review's verdicts, newest first: ?limit=.
 func (a *api) errorVerdicts(w http.ResponseWriter, r *http.Request) {
-	list, err := a.store.ListErrorVerdicts(0)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := a.store.ListErrorVerdicts(limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "cannot read verdicts")
 		return

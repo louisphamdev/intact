@@ -251,7 +251,7 @@ func WithoutUnsignedThinking(body []byte) []byte {
 	}
 	changed := false
 	msgs := list(m["messages"])
-	var kept []any
+	kept := []any{} // never null: the last message can be the one that goes
 	for i, raw := range msgs {
 		msg := asObj(raw)
 		blocks, ok := msg["content"].([]any)

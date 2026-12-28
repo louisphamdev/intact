@@ -185,9 +185,7 @@ fn compact_conversation(body: &[u8], p: &Policy, reason: &str) -> Option<(Vec<u8
     } else {
         Cow::Owned(history.message(&first.role, &trim_to(said, p.head)).ok()?)
     });
-    if p.marker {
-        kept.push(Cow::Owned(history.message("user", &marker(reason, p.keep_recent)).ok()?));
-    }
+    let (marker_at, mut kept_middle) = (kept.len(), 0);
     for item in &items[head + 1..tail] {
         // A system message between turns is a reminder of the client and no history. Behind an assistant whose tool
         // call was cut, Anthropic refuses it.
@@ -198,11 +196,16 @@ fn compact_conversation(body: &[u8], p: &Policy, reason: &str) -> Option<(Vec<u8
         let limit = if item.role == "user" { p.user } else { p.assistant };
         if !item.text.is_empty() {
             kept.push(Cow::Owned(history.message(&item.role, &trim_to(&item.text, limit)).ok()?));
+            kept_middle += 1;
             continue;
         }
         // No words: a tool call, a tool result or reasoning. They are most of the weight of a session.
         stat.dropped_middle += 1;
         stat.dropped_tool_only += usize::from(item.has_result || item.role == "tool");
+    }
+    if p.marker {
+        let text = marker(reason, kept_middle, stat.dropped_middle, p.keep_recent);
+        kept.insert(marker_at, Cow::Owned(history.message("user", &text).ok()?));
     }
     kept.extend(raws[tail..].iter().map(|raw| Cow::Borrowed(&**raw)));
     let out = history.put(top, &kept).ok()?;
@@ -282,13 +285,16 @@ fn trim_to(text: &str, max: usize) -> Cow<'_, str> {
     format!("{start}\n[... {} characters cut here ...]", rest.chars().count()).into()
 }
 
-/// The one message that a compaction adds: without it the model reads the hole as something that it forgot. The Go
-/// build counts the messages after it wrote this text, so the text always says 0.
-fn marker(reason: &str, keep_recent: usize) -> String {
+/// The one message that a compaction adds: without it the model reads the hole as something that it forgot.
+fn marker(reason: &str, kept: usize, dropped: usize, keep_recent: usize) -> String {
+    let dropped = match dropped {
+        0 => String::new(),
+        n => format!(", and {n} were dropped whole because they held only tool calls and their results"),
+    };
     format!(
         "[intact] The history between the first request and the recent turns was shortened before this request was sent, because {reason}. \
          The next account holds no cache for this conversation, so the extra length would have been paid for in full and returned nothing. \
-         0 earlier messages were kept as their text alone. The opening request and the last {keep_recent} messages are unchanged."
+         {kept} earlier messages were kept as their text alone{dropped}. The opening request and the last {keep_recent} messages are unchanged."
     )
 }
 

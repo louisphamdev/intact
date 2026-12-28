@@ -914,3 +914,13 @@ func TestC18NoRawStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestResolvingAnUnknownFindingIs404(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	rec := httptest.NewRecorder()
+	New(s, nil).ServeHTTP(rec, loopbackRequest("POST", "/api/contracts/findings/fnd_none/resolve", strings.NewReader(`{"status":"fixed"}`)))
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "finding not found") {
+		t.Errorf("an unknown finding: %d %s, want 404", rec.Code, rec.Body.String())
+	}
+}

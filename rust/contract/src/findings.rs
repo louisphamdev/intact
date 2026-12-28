@@ -1,7 +1,7 @@
 use std::fmt;
 
 use intact_core::util;
-use intact_store::{ContractFinding, ContractTrace, Db, DbError, NO_ROWS, Result, args};
+use intact_store::{ContractFinding, ContractTrace, Db, DbError, ERR_NOT_FOUND, Result, args};
 use jiff::Timestamp;
 
 use crate::diff::{Candidate, compare_versions};
@@ -14,6 +14,7 @@ pub const REVIEW_WHO: &str = "review:";
 pub enum ResolveError {
     /// The status changed at the same time, or it is the wanted one already.
     Conflict,
+    NotFound,
     Other(String),
 }
 
@@ -21,6 +22,7 @@ impl fmt::Display for ResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Conflict => "conflict: finding status was modified concurrently",
+            Self::NotFound => ERR_NOT_FOUND,
             Self::Other(reason) => reason,
         })
     }
@@ -48,7 +50,7 @@ pub fn resolve_finding(db: &mut Db, id: &str, status: &str, who: &str, note: &st
     if !matches!(status, "fixed" | "wontfix") {
         return Err(ResolveError::Other("invalid status: must be fixed or wontfix".into()));
     }
-    let finding = db.get_contract_finding(id)?.ok_or_else(|| ResolveError::Other(NO_ROWS.into()))?;
+    let finding = db.get_contract_finding(id)?.ok_or(ResolveError::NotFound)?;
     if finding.status == status {
         return Err(ResolveError::Conflict);
     }

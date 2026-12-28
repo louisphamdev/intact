@@ -827,6 +827,7 @@ func (a *api) failover(w http.ResponseWriter, r *http.Request, body []byte, targ
 		if run, _ := r.Context().Value(modelTestKey{}).(*testRun); run != nil {
 			run.used = conn.ID
 		}
+		signIn := secret // what the store holds, before a provider exchanges it for its own token
 		if secret, err = a.exchanged(r.Context(), p, conn.ID, secret); err != nil {
 			log.Printf("connection %s: %v", conn.ID, err)
 			continue
@@ -1054,7 +1055,7 @@ func (a *api) failover(w http.ResponseWriter, r *http.Request, body []byte, targ
 			}
 		}
 		if resp.StatusCode == http.StatusUnauthorized && a.isOAuth(conn.ID) {
-			if fresh, ok := a.forceRefresh(r.Context(), conn.ID); ok {
+			if fresh, ok := a.forceRefresh(r.Context(), conn.ID, signIn); ok {
 				// For a provider that exchanges its token (Copilot), the upstream
 				// wants the exchanged bearer, not the renewed OAuth token; send the
 				// raw one and it answers 401 again.

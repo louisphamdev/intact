@@ -384,15 +384,10 @@ var mcpTools = []mcpTool{
 					return nil, err
 				}
 			}
-			out := a.reviewStatus()
 			if run, _ := args["run"].(bool); run {
-				n, err := a.reviewPending(context.Background())
-				if err != nil {
-					return nil, err
-				}
-				out["judged"] = n
+				return a.runReview(context.Background())
 			}
-			return out, nil
+			return a.reviewStatus(), nil
 		}},
 	{Name: "list_drift_fields", Description: "List the field paths learned for a provider and direction, with their type and how often they were seen.",
 		InputSchema: schema(map[string]any{"provider": pString, "direction": map[string]any{"type": "string", "enum": []string{"request", "response"}}, "endpoint": pString}),

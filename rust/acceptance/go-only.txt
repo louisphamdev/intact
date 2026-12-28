@@ -21,6 +21,7 @@ TestQuotaListShowsLastGoodWhenReadFails                quotaFetchers            
 TestC3OpenerAccessControl                              the open captures              contracts::only_the_opener_of_a_trace_adds_its_half
 TestContractsTraceRoutes                               the open captures              contracts::only_the_opener_of_a_trace_adds_its_half, contracts::an_upload_is_checked_in_order
 TestDriftReviewRunsOneAtATime                          reviewPending                  driftreview::one_pass_runs_at_a_time
+TestMCPDriftReviewThatWorksEndsThePause                the pause of the review        mcp::a_drift_review_that_works_ends_the_pause
 TestErrorReviewRunsOneAtATime                          reviewErrors                   errreview::one_pass_runs_at_a_time
 TestDriftLearnsClientsApartAndSkipsArguments           the learned structures         drift::clients_are_learned_apart_and_arguments_not_at_all
 #

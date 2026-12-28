@@ -209,7 +209,15 @@ pub fn public_ip(ip: IpAddr) -> bool {
                 || ip.octets()[0] >= 240)
         }
         IpAddr::V6(ip) => {
+            // A gateway forwards these to the IPv4 address that they carry: NAT64 at the end, 6to4 behind its prefix.
+            let carried = match ip.segments() {
+                [0x64, 0xff9b, 0, 0, 0, 0, high, low] | [0x2002, high, low, ..] => {
+                    Some(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)))
+                }
+                _ => None,
+            };
             !(ip.is_loopback() || ip.is_unique_local() || ip.is_unspecified() || ip.is_multicast() || ip.is_unicast_link_local())
+                && carried.is_none_or(|ip| public_ip(ip.into()))
         }
     }
 }
@@ -276,6 +284,11 @@ mod tests {
             ("fe80::1", false),
             ("fd00::1", false),
             ("::ffff:127.0.0.1", false),
+            ("64:ff9b::8.8.8.8", true),
+            ("64:ff9b::10.0.0.5", false),
+            ("64:ff9b::7f00:1", false),
+            ("2002:808:808::1", true),
+            ("2002:a00:5::1", false),
         ] {
             assert_eq!(public_ip(ip.parse().unwrap()), public, "{ip}");
         }

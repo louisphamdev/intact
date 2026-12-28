@@ -126,21 +126,20 @@ impl Api {
         .await?
     }
 
-    /// Refreshes a token whatever its recorded end: the provider revoked it before it was due. `None` when no new
-    /// token came.
-    pub async fn force_refresh(self: &Arc<Self>, _: &Ctx, connection: &str) -> Option<String> {
-        let old = self.account(connection).await;
-        if !old.is_oauth() {
+    /// Refreshes a token whatever its recorded end: the provider revoked it before it was due. `used` is the token that
+    /// the provider refused. `None` when no new token came.
+    pub async fn force_refresh(self: &Arc<Self>, _: &Ctx, connection: &str, used: &str) -> Option<String> {
+        if !self.account(connection).await.is_oauth() {
             return None;
         }
-        let (api, id) = (Arc::clone(self), connection.to_owned());
+        let (api, id, used) = (Arc::clone(self), connection.to_owned(), used.to_owned());
         let work = detached(async move {
             let _alone = api.refresh.lock(&id).await;
-            // Another request that met the same 401 may have refreshed while this one waited: its token serves, and a
-            // second refresh would rotate twice.
+            // Another request that met the same 401 may have refreshed already: its token serves, and a second refresh
+            // would rotate twice.
             let account = api.account(&id).await;
             let current = account.secret.as_deref().unwrap_or("");
-            if !current.is_empty() && current != old.secret.as_deref().unwrap_or("") {
+            if !current.is_empty() && current != used {
                 return account.secret.ok();
             }
             if !account.is_oauth() {
@@ -359,7 +358,7 @@ pub mod tests {
         let tasks: Vec<_> = (0..20)
             .map(|_| {
                 let (api, id) = (api.clone(), id.clone());
-                tokio::spawn(async move { api.force_refresh(&Ctx::default(), &id).await })
+                tokio::spawn(async move { api.force_refresh(&Ctx::default(), &id, "tok-1").await })
             })
             .collect();
         for task in tasks {
@@ -377,7 +376,11 @@ pub mod tests {
         for (n, forced) in [(1, false), (2, true)] {
             let (caller, key) = (api.clone(), id.clone());
             let task = tokio::spawn(async move {
-                if forced { caller.force_refresh(&Ctx::default(), &key).await } else { caller.secret_for(&Ctx::default(), &key).await.ok() }
+                if forced {
+                    caller.force_refresh(&Ctx::default(), &key, "tok-1").await
+                } else {
+                    caller.secret_for(&Ctx::default(), &key).await.ok()
+                }
             });
             while calls.load(Ordering::SeqCst) < n {
                 tokio::time::sleep(Duration::from_millis(2)).await;
@@ -403,7 +406,10 @@ pub mod tests {
         }
         assert_eq!((calls.load(Ordering::SeqCst), stored(&api, &id).await), (1, ("stale".into(), "rt-0".into())));
         api.store.run(|db| db.exec("DROP TRIGGER fail", &[])).await.unwrap();
-        assert_eq!(api.force_refresh(&Ctx::default(), &id).await.as_deref(), Some("tok-2"));
+        assert_eq!(api.force_refresh(&Ctx::default(), &id, "tok-1").await.as_deref(), Some("tok-2"));
+        // A request that was refused with the old token after the renewal takes the new one.
+        assert_eq!(api.force_refresh(&Ctx::default(), &id, "tok-1").await.as_deref(), Some("tok-2"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(stored(&api, &id).await, ("tok-2".into(), "rt-2".into()));
         assert!(api.refresh.unsaved.lock().is_empty());
         assert_eq!(api.secret_for(&Ctx::default(), &id).await.as_deref(), Ok("tok-2"));
@@ -415,12 +421,12 @@ pub mod tests {
         let api = api(&[]).await;
         let id = expired(&api, "claude", &url).await;
         assert_eq!(api.secret_for(&Ctx::default(), &id).await.as_deref(), Ok("stale"));
-        assert_eq!(api.force_refresh(&Ctx::default(), &id).await, None);
+        assert_eq!(api.force_refresh(&Ctx::default(), &id, "stale").await, None);
         assert_eq!(stored(&api, &id).await, ("stale".into(), "rt-0".into()));
         // An API key has nothing to refresh, and an unknown connection has no secret.
         let key = connect(&api, "groq", "key").await.id;
         assert_eq!(api.secret_for(&Ctx::default(), &key).await.as_deref(), Ok("key"));
-        assert!(!api.is_oauth(&key).await && api.is_oauth(&id).await && api.force_refresh(&Ctx::default(), &key).await.is_none());
+        assert!(!api.is_oauth(&key).await && api.is_oauth(&id).await && api.force_refresh(&Ctx::default(), &key, "key").await.is_none());
         assert_eq!(api.secret_for(&Ctx::default(), "gone").await.unwrap_err(), "connection not found");
     }
 

@@ -76,6 +76,8 @@ struct Target<'a> {
     p: &'a Provider,
     conn: &'a Connection,
     secret: &'a str,
+    /// What the store holds, before a provider exchanges it for its own token.
+    sign_in: &'a str,
     model: &'a str,
     /// The variant that intact picked, or "".
     variant: &'a str,
@@ -146,11 +148,11 @@ impl Api {
         for (i, Attempt { conn, model: variant }) in attempts.iter().enumerate() {
             let last = i + 1 == attempts.len();
             let Some(p) = provider_for(conn) else { continue };
-            let Ok(secret) = self.secret_for(ctx, &conn.id).await else { continue };
+            let Ok(sign_in) = self.secret_for(ctx, &conn.id).await else { continue };
             if let Some(test) = &ctx.test {
                 test.used.lock().clone_from(&conn.id);
             }
-            let secret = match self.exchanged(ctx, &p, &conn.id, secret).await {
+            let secret = match self.exchanged(ctx, &p, &conn.id, sign_in.clone()).await {
                 Ok(secret) => secret,
                 Err(err) => {
                     log!("connection {}: {err}", conn.id);
@@ -159,7 +161,7 @@ impl Api {
             };
             let routed = body_model(&body).unwrap_or_default();
             let model = if variant.is_empty() { &routed } else { variant };
-            let target = Target { p: &p, conn, secret: &secret, model, variant };
+            let target = Target { p: &p, conn, secret: &secret, sign_in: &sign_in, model, variant };
             let mut prepared = match self.prepare(&mut request, &body, &target).await {
                 Ok(prepared) => prepared,
                 Err(Refusal::Account(err)) => {
@@ -402,7 +404,7 @@ impl Api {
         }
         if answer.status == 401
             && self.is_oauth(id).await
-            && let Some(mut fresh) = self.force_refresh(ctx, id).await
+            && let Some(mut fresh) = self.force_refresh(ctx, id, t.sign_in).await
         {
             // The upstream of Copilot wants the exchanged bearer, not the renewed OAuth token.
             if !t.p.exchange.is_empty() {

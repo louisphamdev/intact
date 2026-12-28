@@ -79,7 +79,7 @@ func OpenAIToAnthropicFor(body []byte, opt AnthropicOptions) ([]byte, error) {
 	out := obj{"model": in["model"]}
 
 	var system []any
-	var msgs []obj
+	msgs := []obj{} // a request of system messages only must not send null
 	for _, raw := range list(in["messages"]) {
 		m := asObj(raw)
 		switch role := str(m["role"]); role {
@@ -453,7 +453,7 @@ func AnthropicToOpenAIFor(body []byte, names *ToolNames, opt HubOptions) ([]byte
 		names = &ToolNames{}
 	}
 	out := obj{"model": in["model"]}
-	var msgs []any
+	msgs := []any{}
 
 	switch s := in["system"].(type) {
 	case string:

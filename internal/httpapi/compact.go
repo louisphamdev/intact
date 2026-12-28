@@ -214,8 +214,10 @@ func compactConversation(body []byte, p compactPolicy, reason string) ([]byte, c
 	kept = append(kept, shrinkTo(&parsed[head], p.HeadBytes, field))
 	st.keptHead = 1
 
+	marker := -1
 	if p.MarkerOn == nil || *p.MarkerOn {
-		kept = append(kept, markerMessage(reason, &st, p.KeepRecent, field))
+		marker = len(kept)
+		kept = append(kept, nil) // written below, when the counts are known
 	}
 	for i := head + 1; i < tail; i++ {
 		it := &parsed[i]
@@ -242,6 +244,9 @@ func compactConversation(body []byte, p compactPolicy, reason string) ([]byte, c
 		if it.hasResult || it.role == "tool" {
 			st.droppedToolOnly++
 		}
+	}
+	if marker >= 0 {
+		kept[marker] = markerMessage(reason, &st, p.KeepRecent, field)
 	}
 	for i := tail; i < len(parsed); i++ {
 		kept = append(kept, parsed[i].raw)

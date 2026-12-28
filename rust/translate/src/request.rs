@@ -56,7 +56,7 @@ pub fn openai_to_anthropic_for(body: &[u8], options: AnthropicOptions) -> Result
         }
     }
     let after_tool_result = messages.last().is_some_and(|m| list(&m["content"]).iter().any(|b| b["type"] == "tool_result"));
-    let mut out = object([("model", take(&mut input, "model")), ("messages", list_or_null(messages))]);
+    let mut out = object([("model", take(&mut input, "model")), ("messages", messages.into())]);
     if !system.is_empty() {
         out["system"] = system.into();
     }
@@ -297,7 +297,7 @@ pub fn anthropic_to_openai_for(body: &[u8], names: &ToolNames, options: HubOptio
         };
         convert_blocks(blocks, role, names, options, &mut messages)?;
     }
-    let mut out = object([("model", take(&mut input, "model")), ("messages", list_or_null(messages))]);
+    let mut out = object([("model", take(&mut input, "model")), ("messages", messages.into())]);
 
     copy_fields(&mut input, &mut out, &["max_tokens", "temperature", "top_p"]);
     let thinking = &input["thinking"];

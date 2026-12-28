@@ -85,18 +85,22 @@ Server:
 
 ## Faults of the Go build that the port keeps
 
-They were found during the port. The two builds behave the same, so that the change of the language changes nothing else.
+They were found during the port, and the two builds behave the same.
 
-- `v1.go` calls `ObserveFrom` and never `ObserveFromKey`, so a drift change never names the API key that sent it, and the rule of the drift review "a change that a key brought needs the owner" never applies.
-- `contractResolveFinding` answers 400 `sql: no rows in result set` for an unknown finding, not 404.
-- `errorVerdicts` does not read `?limit=`, and the replay of an error sends no `Content-Type`.
-- `updateProfile` leaves the provider out of the message when the name exists already.
-- `forceRefresh` renews a token once more when another request renewed it a moment before.
-- `OpenAIToAnthropicFor` and `WithoutUnsignedThinking` write `"messages":null` when no message is left.
-- The marker of a compaction always says that 0 earlier messages were kept (`markerMessage`).
-- The MCP tool `drift_review` does not resume a review that is paused, and the route under `/api` does.
-- `OpenAIStreamToResponses` drops `delta.refusal` and `reasoning_details`.
-- `publicIP` lets the fetch tool reach IPv6 addresses that hold a private IPv4 address (`64:ff9b::/96`, `2002::/16`).
-- `profileModelsHandler` reads the model list of the profile's own account for `?refresh=1` and throws it away.
-- `createKey` ignores an error of the body: one field of a wrong type gives a key named "key" that may use every model.
+- `v1.go` calls `ObserveFrom` and never `ObserveFromKey`, so a drift change never names the API key that sent it, and the rule of the drift review "a change that a key brought needs the owner" never applies. To repair it stops the automatic blacklist for every client with a key, so the owner decides.
 - `Reduce` (contracts) gives a repeated delta path to the event that had it first, and `ClaimGolden` counts two tools of one version as one.
+
+These were repaired in both builds, with a test for each:
+
+- `createKey` ignored an error of the body: one field of a wrong type gave a key named "key" that may use every model. It answers 400 now.
+- `publicIP` let the fetch tool reach IPv6 addresses that hold a private IPv4 address (`64:ff9b::/96`, `2002::/16`).
+- `forceRefresh` renewed a token once more when another request had renewed it a moment before.
+- The replay of an error sent no `Content-Type`, so a provider could refuse it for another reason than the first time.
+- `OpenAIStreamToResponses` and `OpenAIResponseToResponses` dropped `refusal` and `reasoning_details`.
+- `OpenAIToAnthropicFor`, `AnthropicToOpenAI` and `WithoutUnsignedThinking` wrote `"messages":null` when no message was left.
+- The marker of a compaction always said that 0 earlier messages were kept.
+- The MCP tool `drift_review` did not resume a review that is paused.
+- `contractResolveFinding` answered 400 `sql: no rows in result set` for an unknown finding, not 404.
+- `errorVerdicts` did not read `?limit=`.
+- `updateProfile` left the provider out of the message when the name exists already.
+- `profileModelsHandler` read a model list for `?refresh=1` and threw it away. It refreshes the list of the provider now.

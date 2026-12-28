@@ -210,18 +210,19 @@ func (a *api) isOAuth(connID string) bool {
 
 // forceRefresh refreshes an OAuth token regardless of its recorded expiry. It is
 // the recovery path for a token the provider revoked before it was due to
-// expire. It returns the new token and whether a refresh happened.
-func (a *api) forceRefresh(ctx context.Context, connID string) (string, bool) {
+// expire. used is the token that the provider refused: when the store holds
+// another one by now, another request renewed it, and that token is the answer.
+// It returns the new token and whether there is one.
+func (a *api) forceRefresh(ctx context.Context, connID, used string) (string, bool) {
 	c, err := a.store.OAuth(connID)
 	if err != nil || c.TokenURL == "" {
 		return "", false
 	}
-	prev, _ := a.currentSecret(connID)
 	l := a.refresh.lock(connID)
 	defer l.Unlock()
-	// Another request that met the same 401 may have refreshed while this one
-	// waited: use its token rather than refresh again and rotate twice.
-	if cur, _ := a.currentSecret(connID); cur != "" && cur != prev {
+	// Another request that met the same 401 may have refreshed already: use its
+	// token rather than refresh again and rotate twice.
+	if cur, _ := a.currentSecret(connID); cur != "" && cur != used {
 		return cur, true
 	}
 	if c, err = a.store.OAuth(connID); err != nil || c.TokenURL == "" {

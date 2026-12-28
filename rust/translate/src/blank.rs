@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use intact_core::gojson::{self, text};
 use serde_json::{Map, Value, json};
 
-use crate::common::{decode, holds, list, list_or_null, take_list};
+use crate::common::{decode, holds, list, take_list};
 
 /// Replaces a message whose text was all blank: Anthropic refuses an empty message as it refuses an empty block.
 const BLANK_STAND_IN: &str = "(empty)";
@@ -153,6 +153,6 @@ pub fn without_unsigned_thinking(body: &[u8]) -> Option<Vec<u8>> {
     if empty_prefill {
         all.pop();
     }
-    body["messages"] = list_or_null(all);
+    body["messages"] = all.into();
     Some(gojson::marshal(&body))
 }

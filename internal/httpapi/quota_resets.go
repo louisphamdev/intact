@@ -805,7 +805,7 @@ func (a *api) claimReset(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer rcancel()
-			a.forceRefresh(rctx, connID)
+			a.forceRefresh(rctx, connID, token)
 		}()
 	}
 

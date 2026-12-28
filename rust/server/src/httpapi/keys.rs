@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::Api;
-use super::http::{Req, Writer};
+use super::http::{BodyIn, Req, Writer};
 use super::keylimit::MAX_KEY_RPM;
 use super::profiles::read_object;
 use super::timezone::usage_day;
@@ -48,7 +48,12 @@ impl Api {
 
     /// {"name": "…", "models": […]}. No models means every model. The full key is shown once.
     pub async fn create_key(self: &Arc<Self>, r: &mut Req, w: &mut Writer) {
-        let body = read_object::<KeyBody>(r, 256 << 10).await.unwrap_or_default();
+        // A body that does not decode must not give a key for every model. No body at all is a key with defaults.
+        let Ok(raw) = r.read_body(256 << 10).await else { return w.error(400, "bad json").await };
+        let empty = raw.trim_ascii().is_empty();
+        r.body = BodyIn::Bytes(raw);
+        let body = if empty { Some(KeyBody::default()) } else { read_object::<KeyBody>(r, 256 << 10).await };
+        let Some(body) = body else { return w.error(400, "bad json").await };
         let name = body.name.unwrap_or_default().trim().to_owned();
         let name = if name.is_empty() { "key".to_owned() } else { name };
         let models = body.models.unwrap_or_default();

@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,7 +31,11 @@ func (a *api) createKey(w http.ResponseWriter, r *http.Request) {
 		Name   string   `json:"name"`
 		Models []string `json:"models"`
 	}
-	json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body)
+	// A body that does not decode must not give a key for every model. No body at all is a key with defaults.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "bad json")
+		return
+	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
 		name = "key"

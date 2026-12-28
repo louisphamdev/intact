@@ -343,10 +343,14 @@ impl Api {
                 if change.has_settings() {
                     self.update_review_config(change).await?;
                 }
-                let mut status = self.review_status().await;
+                let mut judged = None;
                 if args.flag("run") == Some(true) {
-                    let judged = self.review_pending(&ctx).await.map_err(|err| err.to_string())?;
-                    status.insert("judged".into(), judged.into());
+                    judged = Some(self.review_pending(&ctx).await.map_err(|err| err.to_string())?);
+                    self.review.resume();
+                }
+                let mut status = self.review_status().await;
+                if let Some(n) = judged {
+                    status.insert("judged".into(), n.into());
                 }
                 marshal(&status)
             }
@@ -588,6 +592,20 @@ mod tests {
             assert!(!matches!(ran, Ok(None)), "{name}");
         }
         assert!(matches!(api.run_tool(&admin(), "nope", &Args(Map::new())).await, Ok(None)));
+    }
+
+    /// The same as `POST /drift/review`: a run that worked ends the pause, a run that failed does not.
+    #[tokio::test]
+    async fn a_drift_review_that_works_ends_the_pause() {
+        let api = api(&[]).await;
+        api.review.pause("no credit");
+        for (enabled, failed) in [(true, true), (false, false)] {
+            let config = format!(r#"{{"enabled":{enabled},"decisionModel":"typesafe/jev-latest","ackConfidence":0.6}}"#);
+            api.store.run(move |db| db.set_setting("drift-review-config", &config)).await.unwrap();
+            let (text, is_error) = call(&api, admin(), "drift_review", json!({"run": true})).await;
+            assert_eq!((is_error, api.review.is_paused()), (failed, failed), "{text}");
+            assert!(failed || text.contains(r#""judged": 0"#) && text.contains(r#""lastError": """#), "{text}");
+        }
     }
 
     #[tokio::test]

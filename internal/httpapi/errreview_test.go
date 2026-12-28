@@ -37,7 +37,7 @@ func alertsServer(t *testing.T) func() []string {
 
 func TestErrorReviewBlacklistsWhatTheReplayProves(t *testing.T) {
 	var mu sync.Mutex
-	upCalls := 0
+	upCalls, replays := 0, 0
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Write([]byte(`{}`))
@@ -46,6 +46,9 @@ func TestErrorReviewBlacklistsWhatTheReplayProves(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		upCalls++
+		if r.Header.Get("Content-Type") == "application/json" {
+			replays++ // postV1 names no type
+		}
 		mu.Unlock()
 		if strings.Contains(string(b), "anti_cheat") {
 			w.WriteHeader(http.StatusBadRequest)
@@ -99,6 +102,10 @@ func TestErrorReviewBlacklistsWhatTheReplayProves(t *testing.T) {
 		!strings.Contains(v.Verdicts[0].Note, "messages: the request needs it") || !strings.Contains(v.Verdicts[0].Note, "foo: removes nothing") {
 		t.Fatalf("verdicts = %+v", v.Verdicts)
 	}
+	if mu.Lock(); replays == 0 {
+		t.Error("no replay said that its body is JSON")
+	}
+	mu.Unlock()
 	// The client's next request goes through.
 	if rec := postV1(h, `{"model":"groq/m","anti_cheat":1,"messages":[{"role":"user","content":"hi"}]}`); rec.Code != 200 {
 		t.Errorf("after the fix: %d", rec.Code)
@@ -681,5 +688,24 @@ func TestErrorReviewKeepsAReplayedRealLimit(t *testing.T) {
 	}
 	if n, _ := a.reviewErrors(context.Background()); n != 0 || calls != 1 {
 		t.Errorf("judged %d again, judge calls %d: a replayed verdict is snoozed", n, calls)
+	}
+}
+
+func TestErrorVerdictsTakeALimit(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	for _, sig := range []string{"a", "b", "c"} {
+		if _, err := s.AddErrorVerdict(store.ErrorVerdict{Provider: "groq", Signature: sig, Action: "ignore"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := New(s, nil)
+	for query, want := range map[string]int{"": 3, "?limit=2": 2, "?limit=x": 3} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, loopbackRequest("GET", "/errors/verdicts"+query, nil))
+		var v struct{ Verdicts []store.ErrorVerdict }
+		if json.Unmarshal(rec.Body.Bytes(), &v); len(v.Verdicts) != want || v.Verdicts[0].Signature != "c" {
+			t.Errorf("verdicts%s = %s, want %d with the newest first", query, rec.Body.String(), want)
+		}
 	}
 }

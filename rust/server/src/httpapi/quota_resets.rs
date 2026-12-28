@@ -486,7 +486,7 @@ impl Api {
         };
         if claim.outcome == "failed" && claim.code == "401" {
             let (api, id) = (Arc::clone(self), c.id.clone());
-            tokio::spawn(async move { api.force_refresh(&Ctx::default(), &id).await });
+            tokio::spawn(async move { api.force_refresh(&Ctx::default(), &id, &token).await });
         }
         let Claim { outcome, code, message } = claim;
         log!("claim outcome: connection={} resetId={reset_id} requestId={request_id} outcome={outcome} providerCode={code}", c.id);

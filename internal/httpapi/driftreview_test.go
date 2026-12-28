@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -504,5 +505,24 @@ func TestAutoBlacklistNeedsARefusalNamingTheField(t *testing.T) {
 		Message: "output_config: Extra inputs are not permitted"})
 	if note := run("output_config"); !strings.Contains(note, "blacklisted output_config") {
 		t.Errorf("output_config named by a refusal: note = %q", note)
+	}
+}
+
+// The tool does what POST /drift/review does: a run that worked ends the pause
+// an earlier failure set, a run that failed does not.
+func TestMCPDriftReviewThatWorksEndsThePause(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	a, h := newServer(s, nil, nil)
+	a.review.pauseTill, a.review.lastError = time.Now().Add(time.Hour), "no credit"
+	for _, failed := range []bool{true, false} {
+		s.SetSetting(reviewConfigKey, fmt.Sprintf(`{"enabled":%v,"decisionModel":"typesafe/jev-latest","ackConfidence":0.6}`, failed))
+		text, isErr := toolText(t, rpc(t, h, "", `{"id":1,"method":"tools/call","params":{"name":"drift_review","arguments":{"run":true}}}`))
+		if paused := !a.review.pauseTill.IsZero(); isErr != failed || paused != failed {
+			t.Errorf("failed = %v: error = %v, paused = %v (%s)", failed, isErr, paused, text)
+		}
+		if !failed && !(strings.Contains(text, `"judged": 0`) && strings.Contains(text, `"lastError": ""`)) {
+			t.Errorf("answer = %s", text)
+		}
 	}
 }

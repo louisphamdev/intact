@@ -230,9 +230,7 @@ impl Api {
         let p = provider_for(&account).ok_or("no provider")?;
         let secret = self.secret_for(ctx, &account.id).await?;
         let secret = self.exchanged(ctx, &p, &account.id, secret).await?;
-        let mut r = Req::internal(ctx.clone().within(REPLAY_TIMEOUT).by(Principal::job()), "/v1/replay", Bytes::new());
-        // As in the Go build: a replay has none of the headers that a client sends, Content-Type included.
-        r.headers.clear();
+        let r = Req::internal(ctx.clone().within(REPLAY_TIMEOUT).by(Principal::job()), "/v1/replay", Bytes::new());
         // The stored endpoint carries its own query.
         let outgoing = Outgoing { r: &r, query: "", provider: &p, connection: &account, path: &e.endpoint, model: &e.model };
         let mut answer = self.send(&outgoing, &secret, body).await?;
@@ -737,9 +735,10 @@ impl Api {
         w.json(&status).await;
     }
 
-    /// The verdicts of the review, newest first.
-    pub async fn error_verdicts(self: &Arc<Self>, _: &mut Req, w: &mut Writer) {
-        match self.store.run(|db| db.list_error_verdicts(0)).await {
+    /// The verdicts of the review, newest first: ?limit=.
+    pub async fn error_verdicts(self: &Arc<Self>, r: &mut Req, w: &mut Writer) {
+        let limit = r.query_value("limit").parse().unwrap_or(0);
+        match self.store.run(move |db| db.list_error_verdicts(limit)).await {
             Ok(list) => w.json(&object! {"verdicts": list}).await,
             Err(_) => w.error(500, "cannot read verdicts").await,
         }

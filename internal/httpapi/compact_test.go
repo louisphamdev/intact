@@ -88,6 +88,11 @@ func TestCompactKeepsTheOpeningRequestAndTheRecentTurnsVerbatim(t *testing.T) {
 	if msgs[0]["content"] != "fix the failing test in update.test.mjs" {
 		t.Fatalf("the opening request changed: %v", msgs[0]["content"])
 	}
+	// The marker counts what was kept and what went.
+	marker, _ := msgs[1]["content"].(string)
+	if st.keptMiddle == 0 || !strings.Contains(marker, fmt.Sprintf(" %d earlier messages were kept", st.keptMiddle)) {
+		t.Errorf("%d messages were kept, the marker says %q", st.keptMiddle, marker)
+	}
 	// The tail is the client's own bytes, so the newest tool call and its result are
 	// both still there and still paired.
 	last := msgs[len(msgs)-2]

@@ -356,3 +356,16 @@ func TestProfileModelsAndRotation(t *testing.T) {
 		t.Fatalf("provider's turn after a profile call: %s, want %s (the profile moved only its own)", n, c1.ID)
 	}
 }
+
+func TestProfileRenameToATakenNameNamesTheProvider(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer s.Close()
+	_, h := newServer(s, nil, nil)
+	sendJSON(h, "POST", "/api/profiles", `{"provider":"groq","name":"lite"}`)
+	var p store.Profile
+	jsonUnmarshal(t, sendJSON(h, "POST", "/api/profiles", `{"provider":"groq","name":"heavy"}`), &p)
+	rec := sendJSON(h, "PUT", "/api/profiles/"+p.ID, `{"name":"lite"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "groq already has a profile named lite") {
+		t.Errorf("rename to a taken name: %d %s", rec.Code, rec.Body.String())
+	}
+}

@@ -262,6 +262,7 @@ impl Api {
         match self.store.run(move |db| resolve_finding(db, &id, &to, &who, &note)).await {
             Ok(()) => w.json(&json!({"ok": true, "status": status})).await,
             Err(ResolveError::Conflict) => w.error(409, "finding status conflict").await,
+            Err(ResolveError::NotFound) => w.error(404, "finding not found").await,
             Err(ResolveError::Other(reason)) => w.error(400, &reason).await,
         }
     }

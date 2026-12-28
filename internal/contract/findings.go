@@ -2,6 +2,7 @@ package contract
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -41,6 +42,9 @@ func ResolveFinding(s *store.Store, findingID, targetStatus, who, note string) e
 	}
 
 	finding, err := s.GetContractFinding(findingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrNotFound
+	}
 	if err != nil {
 		return err
 	}

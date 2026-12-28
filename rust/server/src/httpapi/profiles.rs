@@ -10,14 +10,13 @@ use serde_json::{Value, json};
 
 use super::Api;
 use super::accounts::custom_id;
-use super::catalog::{ModelEntry, provider_for};
+use super::catalog::ModelEntry;
 use super::ctx::Ctx;
 use super::http::{Req, Writer};
 use super::rotation::{FALLBACK, with_standby_last};
-use super::variants::{Groups, group_variants, split_variant};
+use super::variants::{Groups, split_variant};
 use intact_parts::provider;
 use intact_store::{Connection, DbError, ERR_NOT_FOUND, ERR_PROFILE_EXISTS, Profile, ProfileUpdate};
-use intact_translate::ANTIGRAVITY;
 
 /// `json.Decoder.Decode` into a struct: an object, or null for the zero value.
 pub async fn read_object<T: DeserializeOwned + Default>(r: &mut Req, limit: usize) -> Option<T> {
@@ -186,8 +185,9 @@ impl Api {
         let change = ProfileUpdate { name: b.name, members: b.members, models: b.models };
         match self.store.run(move |db| db.update_profile(&id, change)).await {
             Ok(p) => w.json(&p).await,
-            // Go has lost the provider of the profile by now, so the message starts with a space.
-            Err(err) if err.message == ERR_PROFILE_EXISTS => w.error(409, &format!(" already has a profile named {name}")).await,
+            Err(err) if err.message == ERR_PROFILE_EXISTS => {
+                w.error(409, &format!("{} already has a profile named {name}", p.provider)).await
+            }
             Err(err) if err.message == ERR_NOT_FOUND => w.error(404, "no profile has that id").await,
             Err(_) => w.error(500, "cannot store the profile").await,
         }
@@ -204,30 +204,18 @@ impl Api {
         }
     }
 
-    /// The models of a profile; with ?refresh=1 the provider is first asked through one of its own accounts.
+    /// The models of a profile; with ?refresh=1 the list of its provider is read again first.
     pub async fn profile_models_handler(self: &Arc<Self>, r: &mut Req, w: &mut Writer) {
         let id = r.var("id").to_owned();
         let p = match self.store.run(move |db| db.profile(&id)).await {
             Ok(p) => p,
             Err(err) => return no_profile(w, &err).await,
         };
-        if !r.query_value("refresh").is_empty() && self.fetch_profile_models(&r.ctx, &p).await {
-            self.catalog_ids(&r.ctx, &p.provider).await; // refresh the shared cache too
+        if !r.query_value("refresh").is_empty() {
+            self.refresh_catalog(&r.ctx, &p.provider).await;
         }
         let models = self.profile_model_ids(&r.ctx, &p).await;
         w.json(&json!({"models": models})).await;
-    }
-
-    /// Reads the model list through the first member of the profile. Whether it answered.
-    async fn fetch_profile_models(self: &Arc<Self>, ctx: &Ctx, profile: &Profile) -> bool {
-        let members = self.profile_members(profile).await;
-        let Some(first) = members.first() else { return false };
-        let Some(p) = provider_for(first) else { return false };
-        if p.api == ANTIGRAVITY {
-            self.antigravity_models(ctx, first).await.map(|(ids, _)| group_variants(&ids)).is_some()
-        } else {
-            p.no_model_list || self.fetch_model_ids(ctx, first).await.is_some()
-        }
     }
 
     /// Whose turn it is inside the profile, on its own cursor.

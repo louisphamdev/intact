@@ -190,6 +190,8 @@ func publicOnly(network, address string, _ syscall.RawConn) error {
 
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 
+var nat64 = &net.IPNet{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)}
+
 func publicIP(ip net.IP) bool {
 	if ip4 := ip.To4(); ip4 != nil {
 		ip = ip4
@@ -201,8 +203,15 @@ func publicIP(ip net.IP) bool {
 	case cgnat.Contains(ip):
 		return false
 	}
-	if ip4 := ip.To4(); ip4 != nil && (ip4[0] == 0 || ip4[0] >= 240) {
-		return false
+	if ip4 := ip.To4(); ip4 != nil {
+		return ip4[0] != 0 && ip4[0] < 240
+	}
+	// A gateway forwards these to the IPv4 address that they carry: NAT64 at the end, 6to4 behind its prefix.
+	if nat64.Contains(ip) {
+		return publicIP(ip[12:16])
+	}
+	if ip[0] == 0x20 && ip[1] == 0x02 {
+		return publicIP(ip[2:6])
 	}
 	return true
 }

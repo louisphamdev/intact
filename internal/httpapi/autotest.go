@@ -197,7 +197,7 @@ func (a *api) autoTestHeld(prov string, models []string, retest bool) {
 				next++
 				mu.Unlock()
 				res := a.runModelTest(ctx, prov, m, "")
-				if res.Status == http.StatusTooManyRequests {
+				if busyStatus(res.Status) {
 					select {
 					case <-time.After(autoTestRetry):
 						res = a.runModelTest(ctx, prov, m, "")
@@ -207,8 +207,12 @@ func (a *api) autoTestHeld(prov string, models []string, retest bool) {
 				if ctx.Err() != nil {
 					return
 				}
-				if res.Status == http.StatusTooManyRequests {
-					res.Message = "rate limited, tested again later: " + res.Message
+				if busyStatus(res.Status) {
+					why := "rate limited"
+					if res.Status == http.StatusServiceUnavailable {
+						why = "provider busy"
+					}
+					res.Message = why + ", tested again later: " + res.Message
 					mu.Lock()
 					limited = append(limited, m)
 					mu.Unlock()
@@ -309,4 +313,10 @@ func (a *api) updatePolicy(prov string, autoTest, onlyFree bool) (modelPolicy, e
 		return p, err
 	}
 	return p, a.applyPolicy(prov, p)
+}
+
+// busyStatus says nothing about the model itself, so its test runs again later.
+// zencore answers 503 while it waits for a new egress address.
+func busyStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable
 }

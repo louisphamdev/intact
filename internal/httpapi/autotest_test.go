@@ -36,6 +36,11 @@ func fakeModels(list *atomic.Value, works map[string]bool, auth *atomic.Value) *
 			w.Write([]byte(`{"error":{"message":"Provider returned error"}}`))
 			return
 		}
+		if strings.HasPrefix(b.Model, "down") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"error":{"message":"switching route"}}`))
+			return
+		}
 		if !works[b.Model] {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(`{"error":{"message":"no such model"}}`))
@@ -279,7 +284,7 @@ func TestAutoTestRateLimitedGoesOffAndManualTestSetsSwitch(t *testing.T) {
 	autoTestRetry = time.Millisecond
 	defer func() { autoTestRetry = old }()
 	var list atomic.Value
-	list.Store(`{"data":[{"id":"good"},{"id":"busy"}]}`)
+	list.Store(`{"data":[{"id":"good"},{"id":"busy"},{"id":"down"}]}`)
 	works := map[string]bool{"good": true}
 	up := fakeModels(&list, works, nil)
 	defer up.Close()
@@ -291,6 +296,9 @@ func TestAutoTestRateLimitedGoesOffAndManualTestSetsSwitch(t *testing.T) {
 	post(h, "/providers/groq/model-policy", `{"autoTest":true}`)
 	waitIdle(t, h, "groq")
 	m := tableOf(t, h, "groq")
+	if !strings.HasPrefix(m["down"].TestMsg, "provider busy, tested again later") {
+		t.Errorf("503: %+v", m["down"])
+	}
 	if !m["good"].Active || m["busy"].Active || !strings.HasPrefix(m["busy"].TestMsg, "rate limited") {
 		t.Errorf("rate limited: %+v", m["busy"])
 	}

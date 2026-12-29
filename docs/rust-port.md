@@ -87,7 +87,7 @@ Server:
 
 They were found during the port, and the two builds behave the same.
 
-- `v1.go` calls `ObserveFrom` and never `ObserveFromKey`, so a drift change never names the API key that sent it, and the rule of the drift review "a change that a key brought needs the owner" never applies. To repair it stops the automatic blacklist for every client with a key, so the owner decides.
+- `v1.go` calls `ObserveFrom` and never `ObserveFromKey`, so a drift change never names the API key that sent it, and the rule of the drift review "a change that a key brought needs the owner" never applies. To repair it stops the automatic blacklist for every client with a key. The owner decided on 2026-12-29 to keep it as it is.
 - `Reduce` (contracts) gives a repeated delta path to the event that had it first, and `ClaimGolden` counts two tools of one version as one.
 
 These were repaired in both builds, with a test for each:

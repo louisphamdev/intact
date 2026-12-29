@@ -69,7 +69,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04-arm]
+        # Not macos-latest: GitHub often has no free ARM Mac, and the job is cancelled after 15 minutes.
+        os: [macos-15-intel, windows-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

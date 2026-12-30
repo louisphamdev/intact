@@ -33,6 +33,7 @@ const OPENROUTER_KEY_URL: &str = "https://openrouter.ai/api/v1/key";
 const GROQ_API: &str = "https://api.groq.com/openai/v1";
 const ANTIGRAVITY_API: &str = "https://daily-cloudcode-pa.googleapis.com";
 const OPENCODE_GO_USAGE_URL: &str = "https://opencode.ai/zen/go/v1/usage";
+const VERCEL_CREDITS_URL: &str = "https://ai-gateway.vercel.sh/v1/credits";
 
 const MAX_ANSWER: usize = 4 << 20;
 
@@ -203,6 +204,7 @@ pub enum Reader {
     Groq,
     OpenRouter,
     OpenCodeGo,
+    Vercel,
     /// The quotaUrl of a declared provider.
     Declared(Box<Provider>),
 }
@@ -217,6 +219,7 @@ impl Reader {
             "groq" => Self::Groq,
             "openrouter" => Self::OpenRouter,
             "opencode-go" => Self::OpenCodeGo,
+            "vercel" => Self::Vercel,
             _ => Self::Declared(provider_for(connection).filter(|p| !p.quota_url.is_empty())?.into()),
         })
     }
@@ -257,6 +260,7 @@ impl Api {
                     .header("x-opencode-session", "ses_0123456789abcdef0123456789");
                 Ok(opencode_go_quota(&fetch_json(ctx, call).await?))
             }
+            Reader::Vercel => Ok(vercel_quota(&fetch_object(ctx, Call::get(VERCEL_CREDITS_URL).bearer(token)).await?)),
             Reader::Declared(p) => self.ask_declared(ctx, &p, c, token).await,
         }
     }
@@ -521,6 +525,33 @@ fn opencode_go_quota(answer: &OpenCodeGo) -> AccountQuota {
     AccountQuota { plan: "OpenCode Go".into(), windows: windows.collect(), ..Default::default() }
 }
 
+/// The Token Pass of a Vercel AI Gateway team, its 5-hour window first, and the prepaid balance when there is one.
+fn vercel_quota(credits: &Value) -> AccountQuota {
+    let window = |name: &str, used: f64, limit: f64, reset_at: &Value| QuotaWindow {
+        name: name.into(),
+        used_pct: clamp_pct(100.0 * used / limit),
+        used: format!("${used:.2}"),
+        limit: format!("${limit:.2}"),
+        reset_at: reset_time(reset_at),
+        unlimited: false,
+    };
+    let positive = |v: &Value| jnum(v).filter(|n| *n > 0.0);
+    let pass = &credits["token_pass"];
+    let mut windows = Vec::new();
+    if let Some(limit) = positive(&pass["window"]["limit"]) {
+        let used = jnum(&pass["window"]["used"]).unwrap_or(0.0);
+        windows.push(window("5h", used, limit, &pass["window"]["resets_at"]));
+    }
+    if let (Some(granted), Some(left)) = (positive(&pass["granted"]), jnum(&pass["remaining"])) {
+        windows.push(window("monthly", granted - left, granted, &pass["resets_at"]));
+    }
+    if let Some(balance) = positive(&credits["balance"]) {
+        windows.push(QuotaWindow { name: "balance".into(), used_pct: -1.0, limit: format!("${balance:.2}"), ..Default::default() });
+    }
+    let plan = if pass.is_object() { "Token Pass" } else { "" };
+    AccountQuota { plan: plan.into(), windows, ..Default::default() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -638,6 +669,26 @@ mod tests {
         let monthly = json!({"percent": 120, "resetsAt": "2026-11-01T06:02:06Z", "status": "ok"});
         let go = json!({"usage": {"monthly": monthly, "rolling": {"percent": -3}, "weekly": null, "x": {}}});
         assert_eq!(shown(&opencode_go_quota(&typed(go))), ["rolling -1% / @", "weekly -1% / @", "monthly 100% / @2026-11-01T06:02:06Z"]);
+    }
+
+    #[test]
+    fn vercel_shows_the_token_pass_and_the_balance() {
+        let quota = vercel_quota(&json!({
+            "balance": "2.5", "total_used": "1",
+            "token_pass": {
+                "granted": "5", "remaining": "4", "resets_at": "2027-01-29T08:00:00.000Z",
+                "window": {"limit": "1", "used": "0.25", "resets_at": "2026-12-30T10:02:45.305Z"},
+            },
+        }));
+        assert_eq!(quota.plan, "Token Pass");
+        assert_eq!(
+            shown(&quota),
+            ["5h 25% $0.25/$1.00 @2026-12-30T10:02:45.305Z", "monthly 20% $1.00/$5.00 @2027-01-29T08:00:00.000Z", "balance -1% /$2.50 @"]
+        );
+        // The 5-hour window has no reset before its first request, and a team can have no pass.
+        let idle = json!({"balance": "0", "token_pass": {"granted": "5", "remaining": "5", "window": {"limit": "1", "used": "0", "resets_at": null}}});
+        assert_eq!(shown(&vercel_quota(&idle)), ["5h 0% $0.00/$1.00 @", "monthly 0% $0.00/$5.00 @"]);
+        assert!(vercel_quota(&json!({"balance": "0"})).windows.is_empty());
     }
 
     #[test]

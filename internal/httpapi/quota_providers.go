@@ -38,6 +38,7 @@ func init() {
 	quotaFetchers["groq"] = quotaGroq
 	quotaFetchers["openrouter"] = quotaOpenRouter
 	quotaFetchers["opencode-go"] = quotaOpenCodeGo
+	quotaFetchers["vercel"] = quotaVercel
 }
 
 // quotaHTTPError is a non-2xx answer of a quota endpoint. Its text stays
@@ -566,6 +567,55 @@ func quotaOpenCodeGo(a *api, ctx context.Context, c store.Connection, token stri
 		q.Windows = append(q.Windows, qw)
 	}
 	return q, nil
+}
+
+// quotaVercel reads the credits of a Vercel AI Gateway key.
+func quotaVercel(a *api, ctx context.Context, c store.Connection, token string) (AccountQuota, error) {
+	var d vercelCredits
+	if _, err := fetchJSON(ctx, http.MethodGet, "https://ai-gateway.vercel.sh/v1/credits", map[string]string{"Authorization": "Bearer " + token}, nil, &d); err != nil {
+		return AccountQuota{}, err
+	}
+	return vercelQuota(d), nil
+}
+
+type vercelCredits struct {
+	Balance   any `json:"balance"`
+	TokenPass *struct {
+		Granted   any `json:"granted"`
+		Remaining any `json:"remaining"`
+		ResetsAt  any `json:"resets_at"`
+		Window    struct {
+			Limit    any `json:"limit"`
+			Used     any `json:"used"`
+			ResetsAt any `json:"resets_at"`
+		} `json:"window"`
+	} `json:"token_pass"`
+}
+
+// vercelQuota shows the Token Pass, its 5-hour window first, and the prepaid
+// balance when there is one.
+func vercelQuota(d vercelCredits) AccountQuota {
+	usd := func(n float64) string { return "$" + strconv.FormatFloat(n, 'f', 2, 64) }
+	q := AccountQuota{Windows: []QuotaWindow{}}
+	add := func(name string, used, limit float64, reset any) {
+		q.Windows = append(q.Windows, QuotaWindow{Name: name, UsedPct: clampPct(100 * used / limit),
+			Used: usd(used), Limit: usd(limit), ResetAt: resetTime(reset)})
+	}
+	if p := d.TokenPass; p != nil {
+		q.Plan = "Token Pass"
+		if limit, ok := jnum(p.Window.Limit); ok && limit > 0 {
+			used, _ := jnum(p.Window.Used)
+			add("5h", used, limit, p.Window.ResetsAt)
+		}
+		granted, ok := jnum(p.Granted)
+		if left, known := jnum(p.Remaining); ok && known && granted > 0 {
+			add("monthly", granted-left, granted, p.ResetsAt)
+		}
+	}
+	if balance, ok := jnum(d.Balance); ok && balance > 0 {
+		q.Windows = append(q.Windows, QuotaWindow{Name: "balance", UsedPct: -1, Limit: usd(balance)})
+	}
+	return q
 }
 
 // quotaText shows a used or limit value given as text or as a number.
